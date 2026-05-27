@@ -62,6 +62,15 @@ export type ProductModel = Model<ProductDocument> & TStaticMethods;
 
 @Schema({ timestamps: true, collection: 'products' })
 export class Product {
+  @Prop({
+    type: SchemaTypes.ObjectId,
+    ref: 'Company',
+    required: true,
+    index: true,
+  })
+  companyId: Types.ObjectId;
+
+
   @Prop({ type: String, required: true })
   name: string;
 

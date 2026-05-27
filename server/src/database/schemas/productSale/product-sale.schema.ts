@@ -64,6 +64,14 @@ export type ProductSaleModel = Model<ProductSaleDocument> & TStaticMethods;
 @Schema({ timestamps: true, collection: 'productSales', autoIndex: false })
 export class ProductSale {
   @Prop({
+    type: SchemaTypes.ObjectId,
+    ref: 'Company',
+    required: true,
+    index: true,
+  })
+  companyId: Types.ObjectId;
+
+  @Prop({
     type: String,
     required: true,
     enum: [...Object.values(ProductSaleStatus)],
@@ -84,6 +92,12 @@ export class ProductSale {
 
   @Prop({ type: Number })
   promOrderId?: number;
+
+  @Prop({ type: Number })
+  rozetkaOrderId?: number;
+
+  @Prop({ type: String, required: true, default: 'prom' })
+  platform: string;
 
   @Prop({ type: Date })
   saleAt?: Date;
@@ -160,7 +174,7 @@ type TStaticMethods = {
   findSales: (
     this: ProductSaleModel,
     data: Partial<
-      Pick<ProductSale, 'status' | 'paid'> & {
+      Pick<ProductSale, 'status' | 'paid' | 'platform' | 'promOrderId' | 'rozetkaOrderId'> & {
         productName: string;
         productMicrotronId: number;
         productPromId: number;
@@ -178,7 +192,9 @@ type TStaticMethods = {
   setSaleOrder: (
     this: ProductSaleModel,
     productSaleId: Types.ObjectId,
-    promOrderId: number,
+    promOrderId?: number,
+    rozetkaOrderId?: number,
+    platform?: string,
     session?: ClientSession | null,
   ) => Promise<ProductSaleDocument>;
   setSaleClient: (
@@ -227,6 +243,18 @@ ProductSaleSchema.statics.findSales = async function (
 
   if (_.isBoolean(data.paid)) {
     searchData.push({ paid: data.paid });
+  }
+
+  if (!_.isEmpty(data.platform)) {
+    searchData.push({ platform: data.platform });
+  }
+
+  if (_.isNumber(data.promOrderId)) {
+    searchData.push({ promOrderId: data.promOrderId });
+  }
+
+  if (_.isNumber(data.rozetkaOrderId)) {
+    searchData.push({ rozetkaOrderId: data.rozetkaOrderId });
   }
 
   if (!_.isEmpty(data.productName)) {
@@ -301,11 +329,15 @@ ProductSaleSchema.statics.setSaleDescription = async function (
 ProductSaleSchema.statics.setSaleOrder = async function (
   productSaleId,
   promOrderId,
+  rozetkaOrderId,
+  platform = 'prom',
   session,
 ) {
-  productSaleLogger.debug('Process set Product Sale Prom Order:', {
+  productSaleLogger.debug('Process set Product Sale Order:', {
     productSaleId,
     promOrderId,
+    rozetkaOrderId,
+    platform,
   });
 
   const updatedProductSale = await this.findOneAndUpdate(
@@ -315,6 +347,8 @@ ProductSaleSchema.statics.setSaleOrder = async function (
     {
       $set: {
         promOrderId,
+        rozetkaOrderId,
+        platform,
       },
     },
     {

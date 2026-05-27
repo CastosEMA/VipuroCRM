@@ -10,43 +10,74 @@ import { ProductsPage } from "./pages/products";
 import { BookingsPage } from "./pages/bookings";
 import { ClientsPage } from "./pages/clients";
 import { SalesPage } from "./pages/sales";
+import { LoginPage } from "./pages/login";
+import { RegisterPage } from "./pages/register";
+import { SettingsPage } from "./pages/settings";
+import { AuthProvider } from "./contexts/AuthContext";
+import { ProtectedRoute } from "./components/ProtectedRoute";
+
+import { NotificationContainer } from 'react-notifications';
+import 'react-notifications/lib/notifications.css';
 
 const router = createBrowserRouter([
   {
+    path: "/login",
+    element: <LoginPage />,
+  },
+  {
+    path: "/register",
+    element: <RegisterPage />,
+  },
+  {
     path: "/",
-    element: <Main />,
+    element: <ProtectedRoute />,
     errorElement: <ErrorPage />,
     children: [
       {
         path: "/",
-        loader: ({ params }) => ({ id: params["*"] }),
-        element: <ProductsPage />,
-      },
-      {
-        path: "/:id",
-        loader: ({ params }) => ({ id: params["id"] }),
-        element: <ProductsPage />,
-      },
-      {
-        path: "/booking/*",
-        loader: ({ params }) => ({ id: params["*"] }),
-        element: <BookingsPage />,
-      },
-      {
-        path: "/sale/*",
-        loader: ({ params }) => ({ id: params["*"] }),
-        element: <SalesPage />,
-      },
-      {
-        path: "/client",
-        element: <ClientsPage />,
+        element: <Main />,
+        children: [
+          {
+            path: "/",
+            loader: ({ params }) => ({ id: params["*"] }),
+            element: <ProductsPage />,
+          },
+          {
+            path: "/:id",
+            loader: ({ params }) => ({ id: params["id"] }),
+            element: <ProductsPage />,
+          },
+          {
+            path: "/booking/*",
+            loader: ({ params }) => ({ id: params["*"] }),
+            element: <BookingsPage />,
+          },
+          {
+            path: "/sale/*",
+            loader: ({ params }) => ({ id: params["*"] }),
+            element: <SalesPage />,
+          },
+          {
+            path: "/client",
+            element: <ClientsPage />,
+          },
+          {
+            path: "/settings",
+            element: <SettingsPage />,
+          },
+        ],
       },
     ],
   },
 ]);
 
 function App() {
-  return <RouterProvider router={router} />;
+  return (
+    <AuthProvider>
+      <RouterProvider router={router} />
+      <NotificationContainer />
+    </AuthProvider>
+  );
 }
 
 export default App;

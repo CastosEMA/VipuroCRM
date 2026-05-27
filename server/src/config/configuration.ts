@@ -33,7 +33,7 @@ export default () => {
 
   const ngrok = {
     token: process.env.NGROK_TOKEN,
-    fileName: process.env.NGROK_FILE_NAME,
+    fileName: process.env.NGROK_FILE_NAME || 'ngrok',
   };
 
   const microtron = {
@@ -60,6 +60,8 @@ export default () => {
 
   const tokens = {
     prom: process.env.PROM_TOKEN,
+    rozetkaUsername: process.env.ROZETKA_USERNAME,
+    rozetkaPassword: process.env.ROZETKA_PASSWORD,
   };
 
   const cors = {

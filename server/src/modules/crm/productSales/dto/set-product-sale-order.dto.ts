@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsNumber, IsString } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsString, IsOptional } from 'class-validator';
 
 export class SetProductSaleOrderDto {
   @IsString()
@@ -6,6 +6,14 @@ export class SetProductSaleOrderDto {
   productSaleId: string;
 
   @IsNumber()
-  @IsNotEmpty()
-  promOrderId: number;
+  @IsOptional()
+  promOrderId?: number;
+
+  @IsNumber()
+  @IsOptional()
+  rozetkaOrderId?: number;
+
+  @IsString()
+  @IsOptional()
+  platform?: string;
 }

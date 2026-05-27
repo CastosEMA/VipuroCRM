@@ -10,14 +10,18 @@ export class MicrotronExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
-    const { status: statusCode, statusText, headers } = exception.response;
+    const { status: originalStatus, statusText, headers } = exception.response;
+    const statusCode = originalStatus === 401 ? 400 : originalStatus;
+    const message = originalStatus === 401
+      ? 'Необхідно налаштувати правильний токен доступу до Microtron в налаштуваннях компанії'
+      : undefined;
 
     response.status(statusCode).json({
       statusCode,
       statusText,
       headers,
       url: request.url,
-
+      message,
       path: exception.path,
       errors: exception.errors,
       timestamp: exception.timestamp,

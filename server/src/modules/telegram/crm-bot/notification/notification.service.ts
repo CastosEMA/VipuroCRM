@@ -83,29 +83,33 @@ export class NotificationBotService {
         : {}),
     };
 
-    if (data.photo) {
-      return await this.bot.telegram.sendPhoto(data.to, data.photo, {
-        caption: this.buildMessage(data),
-        ...extra,
-      });
-    } else if (data.fileBuffer) {
-      return await this.bot.telegram.sendDocument(
-        data.to,
-        {
-          source: data.fileBuffer.content,
-          filename: data.fileBuffer.name,
-        },
-        {
+    try {
+      if (data.photo) {
+        return await this.bot.telegram.sendPhoto(data.to, data.photo, {
           caption: this.buildMessage(data),
           ...extra,
-        },
-      );
-    } else {
-      return await this.bot.telegram.sendMessage(
-        data.to,
-        this.buildMessage(data),
-        extra,
-      );
+        });
+      } else if (data.fileBuffer) {
+        return await this.bot.telegram.sendDocument(
+          data.to,
+          {
+            source: data.fileBuffer.content,
+            filename: data.fileBuffer.name,
+          },
+          {
+            caption: this.buildMessage(data),
+            ...extra,
+          },
+        );
+      } else {
+        return await this.bot.telegram.sendMessage(
+          data.to,
+          this.buildMessage(data),
+          extra,
+        );
+      }
+    } catch (e) {
+      console.error(`Failed to send telegram message to ${data.to}: ${e.message}`);
     }
   }
 }

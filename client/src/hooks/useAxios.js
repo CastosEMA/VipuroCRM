@@ -1,11 +1,11 @@
-import { useContext, useEffect, useState } from "react";
-import { GlobalContext } from "../contexts/global";
+import { useEffect, useState } from "react";
+import { useAuth } from "../contexts/AuthContext";
 import axios from "axios";
 import { NotificationManager } from "react-notifications";
 import { isUnauthorizedError } from "../utils";
 
 export function useAxios(url, config, initFetch = false) {
-  const context = useContext(GlobalContext);
+  const { logout } = useAuth();
 
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
@@ -21,17 +21,9 @@ export function useAxios(url, config, initFetch = false) {
     setLoading(true);
 
     try {
-      const fetchUrl = url.includes("http")
-        ? url
-        : `${context.serverUrl}${url}`;
-
       const reqConfig = {
-        url: fetchUrl,
+        url,
         ...config,
-        headers: {
-          Authorization: `Bearer ${context.authToken}`,
-          ...config.headers,
-        },
       };
 
       if (reqData) {
@@ -50,7 +42,7 @@ export function useAxios(url, config, initFetch = false) {
       console.error("App Request Error:", err);
 
       if (isUnauthorizedError(err)) {
-        context.resetCreds();
+        logout();
       }
 
       if (err.response) {

@@ -1,7 +1,7 @@
 /*external modules*/
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 /*@interfaces*/
 import { IUserDataInJwt } from '@common/interfaces/user';
@@ -28,7 +28,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     const user = await this.userModel.findById(userId).exec();
     if (!user) throw new NotFoundException('User not found');
+    if (!user.isActive) throw new UnauthorizedException('Account deactivated');
 
     return user;
   }
 }
+

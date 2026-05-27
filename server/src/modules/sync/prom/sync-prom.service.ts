@@ -1,6 +1,6 @@
 import * as _ from 'lodash';
 import * as ms from 'ms';
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClientSession } from 'mongodb';
 import { Types } from 'mongoose';
@@ -49,7 +49,7 @@ export class SyncPromService {
 
   constructor(
     private configService: ConfigService,
-    private spreadsheetService: SpreadsheetService,
+    @Optional() private spreadsheetService: SpreadsheetService,
     private promProductsService: PromProductsService,
     private syncLocalService: SyncLocalService,
     private dataUtilsHelper: DataUtilsHelper,

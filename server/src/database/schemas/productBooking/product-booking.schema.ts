@@ -55,6 +55,14 @@ export type ProductBookingModel = Model<ProductBookingDocument> &
 @Schema({ timestamps: true, collection: 'productBookings' })
 export class ProductBooking {
   @Prop({
+    type: SchemaTypes.ObjectId,
+    ref: 'Company',
+    required: true,
+    index: true,
+  })
+  companyId: Types.ObjectId;
+
+  @Prop({
     type: String,
     required: true,
     enum: [...Object.values(ProductBookingStatus)],

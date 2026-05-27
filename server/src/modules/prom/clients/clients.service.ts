@@ -1,17 +1,29 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import PromAPI, { Client as PromClient } from '@lib/prom';
+import { CompanyService } from '../../company/company.service';
+import { tenantStorage } from '@common/middleware/tenant.storage';
 
 @Injectable()
 export class PromClientsService {
   private readonly logger = new Logger(this.constructor.name);
 
-  private readonly clientsAPI: PromClient.Client;
+  constructor(
+    private configService: ConfigService,
+    private companyService: CompanyService,
+  ) {}
 
-  constructor(private configService: ConfigService) {
-    this.clientsAPI = new PromAPI.Client({
-      token: configService.get('tokens.prom'),
-    });
+  private async getClient(): Promise<PromClient.Client> {
+    const store = tenantStorage.getStore() as any;
+    if (!store?.companyId) {
+      // fallback to env token if outside of request context (e.g. cron job without tenant)
+      return new PromAPI.Client({ token: this.configService.get('tokens.prom') });
+    }
+    
+    const company = await this.companyService.findById(store.companyId);
+    const token = company.promToken || this.configService.get('tokens.prom');
+    
+    return new PromAPI.Client({ token });
   }
 
   public async getById(clientId: number) {
@@ -20,7 +32,8 @@ export class PromClientsService {
     });
 
     try {
-      const { client } = await this.clientsAPI.getById(clientId);
+      const api = await this.getClient();
+      const { client } = await api.getById(clientId);
 
       this.logger.debug('Found client:', {
         client,
@@ -47,7 +60,8 @@ export class PromClientsService {
       query,
     });
 
-    const { clients } = await this.clientsAPI.getList({
+    const api = await this.getClient();
+    const { clients } = await api.getList({
       search_term: query,
       limit: 20,
     });

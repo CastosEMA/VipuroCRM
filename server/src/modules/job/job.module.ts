@@ -28,6 +28,8 @@ import {
   syncProductsName,
   SyncPromOrdersConsumer,
   syncPromOrdersName,
+  SyncRozetkaOrdersConsumer,
+  syncRozetkaOrdersName,
 } from './static/consumers';
 import { JobBoardService } from './board/job-board.service';
 import { SyncModule } from '../sync/sync.module';
@@ -55,6 +57,7 @@ const consumers = [
 const staticConsumers = [
   SyncProductsConsumer,
   SyncPromOrdersConsumer,
+  SyncRozetkaOrdersConsumer,
   ReloadSheetConsumer,
 ];
 
@@ -153,6 +156,26 @@ const buildDefaultJobOptions = (
     }),
     BullModule.registerQueue({
       name: syncPromOrdersName,
+      settings: {
+        lockDuration: ms('10m'),
+        maxStalledCount: 0,
+      },
+      defaultJobOptions: {
+        attempts: 2,
+        timeout: ms('10m'),
+        removeOnFail: 4,
+        removeOnComplete: 2,
+        repeat: {
+          cron: '*/15 3-23 * * *', // At every 15th minute past every hour from 3 through 23.
+        },
+        backoff: {
+          type: 'fixed',
+          delay: ms('2m'),
+        },
+      },
+    }),
+    BullModule.registerQueue({
+      name: syncRozetkaOrdersName,
       settings: {
         lockDuration: ms('10m'),
         maxStalledCount: 0,

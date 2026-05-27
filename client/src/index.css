@@ -1,24 +1,194 @@
 @import '~antd/dist/antd.css';
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
+
+:root {
+  --primary-color: #4f46e5;
+  --primary-hover: #4338ca;
+  --bg-gradient-start: #f8fafc;
+  --bg-gradient-end: #e2e8f0;
+  --surface-color: rgba(255, 255, 255, 0.7);
+  --surface-border: rgba(255, 255, 255, 0.5);
+  --text-main: #1e293b;
+  --text-muted: #64748b;
+  --input-bg: rgba(255, 255, 255, 0.9);
+  --shadow-sm: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 25px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  --shadow-glow: 0 0 20px rgba(79, 70, 229, 0.3);
+  --border-radius-lg: 16px;
+  --border-radius-md: 12px;
+}
 
 body {
-    margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+  margin: 0;
+  font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
     'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
     sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: linear-gradient(135deg, var(--bg-gradient-start) 0%, var(--bg-gradient-end) 100%);
+  color: var(--text-main);
+  min-height: 100vh;
 }
 
 code {
-    /*font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',*/
-    /*monospace;*/
-    font-family: system-ui, -apple-system, system-ui, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: system-ui, -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
 
 #root {
-    height: 100%;
+  height: 100%;
 }
 
 ::selection {
-    background: orange;
+  background: rgba(79, 70, 229, 0.3);
 }
+
+/* Glassmorphism utility classes */
+.glass-panel {
+  background: var(--surface-color);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-lg);
+  border-radius: var(--border-radius-lg);
+}
+
+/* Premium Auth Pages */
+.auth-layout {
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.auth-layout::before,
+.auth-layout::after {
+  content: '';
+  position: absolute;
+  width: 600px;
+  height: 600px;
+  border-radius: 50%;
+  filter: blur(80px);
+  z-index: -1;
+  animation: float 10s infinite alternate ease-in-out;
+}
+
+.auth-layout::before {
+  background: rgba(79, 70, 229, 0.2);
+  top: -200px;
+  left: -200px;
+}
+
+.auth-layout::after {
+  background: rgba(236, 72, 153, 0.2);
+  bottom: -200px;
+  right: -200px;
+  animation-delay: -5s;
+}
+
+@keyframes float {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(50px, 50px) scale(1.1); }
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 40px;
+  animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.auth-logo {
+  text-align: center;
+  margin-bottom: 32px;
+}
+
+.auth-logo h1 {
+  font-size: 2.5rem;
+  font-weight: 700;
+  background: linear-gradient(135deg, var(--primary-color), #ec4899);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  margin: 0;
+  letter-spacing: -1px;
+}
+
+.auth-logo p {
+  color: var(--text-muted);
+  font-size: 1.1rem;
+  margin-top: 8px;
+}
+
+.premium-input .ant-input,
+.premium-input .ant-input-password {
+  border-radius: var(--border-radius-md) !important;
+  padding: 12px 16px !important;
+  background: var(--input-bg) !important;
+  border: 1px solid rgba(0,0,0,0.1) !important;
+  font-family: 'Outfit', sans-serif !important;
+  font-size: 1rem !important;
+  transition: all 0.3s ease !important;
+}
+
+.premium-input .ant-input:focus,
+.premium-input .ant-input-password:focus-within {
+  border-color: var(--primary-color) !important;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.2) !important;
+  background: #ffffff !important;
+}
+
+.premium-btn {
+  border-radius: var(--border-radius-md) !important;
+  height: 48px !important;
+  font-size: 1.1rem !important;
+  font-weight: 600 !important;
+  font-family: 'Outfit', sans-serif !important;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  border: none !important;
+}
+
+.premium-btn-primary {
+  background: linear-gradient(135deg, var(--primary-color) 0%, #6366f1 100%) !important;
+  color: white !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+.premium-btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-glow) !important;
+  background: linear-gradient(135deg, var(--primary-hover) 0%, #4f46e5 100%) !important;
+}
+
+.auth-footer {
+  text-align: center;
+  margin-top: 24px;
+  color: var(--text-muted);
+}
+
+.auth-footer a {
+  color: var(--primary-color);
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.3s;
+}
+
+.auth-footer a:hover {
+  color: var(--primary-hover);
+  text-decoration: underline;
+}
+
+/* Premium Ant Design Overrides */
+.ant-btn { border-radius: 8px !important; transition: all 0.3s ease !important; }
+.ant-btn-primary { background: linear-gradient(135deg, var(--primary-color), var(--primary-hover)) !important; border: none !important; box-shadow: var(--shadow-sm), 0 4px 15px rgba(79, 70, 229, 0.4) !important; }
+.ant-btn-primary:hover { transform: translateY(-2px) !important; box-shadow: var(--shadow-md), 0 6px 20px rgba(79, 70, 229, 0.5) !important; }
+.ant-btn-default { background: rgba(255, 255, 255, 0.6) !important; backdrop-filter: blur(10px) !important; border: 1px solid var(--surface-border) !important; box-shadow: var(--shadow-sm) !important; }
+.ant-btn-default:hover { background: rgba(255, 255, 255, 0.9) !important; border-color: var(--primary-color) !important; color: var(--primary-color) !important; transform: translateY(-2px) !important; }
+.ant-input, .ant-select-selector { border-radius: 8px !important; background: rgba(255, 255, 255, 0.5) !important; backdrop-filter: blur(10px) !important; border: 1px solid var(--surface-border) !important; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02) !important; transition: all 0.3s ease !important; }
+.ant-input:focus, .ant-input:hover, .ant-select-selector:hover, .ant-select-selector:focus { background: rgba(255, 255, 255, 0.9) !important; border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15) !important; }
+.ant-modal-content { background: rgba(255, 255, 255, 0.8) !important; backdrop-filter: blur(20px) !important; border-radius: 20px !important; border: 1px solid var(--surface-border) !important; box-shadow: var(--shadow-lg) !important; }

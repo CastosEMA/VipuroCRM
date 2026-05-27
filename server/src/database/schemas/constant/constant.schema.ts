@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Model, Schema as MongooseSchema } from 'mongoose';
+import { Document, Model, Schema as MongooseSchema, SchemaTypes, Types } from 'mongoose';
 import { ConstantEntities } from '@schemas/constant/constant-entities.enum';
 import * as _ from 'lodash';
 import { Type } from '@nestjs/common';
@@ -14,8 +14,15 @@ export type ConstantModel = Model<ConstantDocument> & TStaticMethods;
 @Schema({ timestamps: true, collection: 'constants' })
 export class Constant {
   @Prop({
+    type: SchemaTypes.ObjectId,
+    ref: 'Company',
+    required: true,
+    index: true,
+  })
+  companyId: Types.ObjectId;
+
+  @Prop({
     type: String,
-    unique: true,
     required: true,
     enum: [...Object.values(ConstantEntities)],
   })

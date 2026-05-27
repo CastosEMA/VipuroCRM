@@ -30,7 +30,7 @@ export class CrmBotUpdate {
 
   @Start()
   async onStart(@Ctx() ctx: Context): Promise<string> {
-    return `Бот запущен`;
+    return `Бот запущений`;
   }
 
   @On('message')
@@ -42,11 +42,8 @@ export class CrmBotUpdate {
         firstName: message.from.first_name,
         username: message.from.username,
       },
-      data: {
-        text: message.text,
-      },
+      data: { text: message.text },
     });
-
     return next();
   }
 
@@ -54,14 +51,14 @@ export class CrmBotUpdate {
   @TelegramAuth(UserRole.General)
   async onHelp(): Promise<string> {
     const commands = [
-      '/get_auth_token - Получить токен аутентификации',
-      '/get_client_url - Получить URL клиента',
-      '/get_server_url - Получить URL сервера',
+      '/get_auth_token - Отримати токен аутентифікації',
+      '/get_client_url - Отримати URL CRM',
+      '/get_login_url - Отримати пряме посилання для входу',
     ].join('\n');
     const description = [
-      'URL клиента это ссылка на CRM сайт',
-      'Токен аутентификации используеться на стороне клиента',
-      'URL сервера также используеться на стороне клиента',
+      'URL клієнта — посилання на CRM сайт',
+      'Токен аутентифікації — для ручного входу',
+      'Login URL — пряме посилання з токеном',
     ].join('\n');
 
     return `${commands}\n\n${description}`;
@@ -84,13 +81,6 @@ export class CrmBotUpdate {
     await ctx.replyWithMarkdown(message);
   }
 
-  @Command('get_server_url')
-  @TelegramAuth(UserRole.General)
-  async onGetServerUrlCommand(@Ctx() ctx: Context): Promise<void> {
-    const message = await this.crmBotService.getServerUrl();
-    await ctx.replyWithMarkdown(message);
-  }
-
   @Command('get_login_url')
   @TelegramAuth(UserRole.General)
   async onGetLoginUrlCommand(
@@ -100,9 +90,4 @@ export class CrmBotUpdate {
     const message = await this.crmBotService.getLoginUrl(tgUser.telegramId);
     await ctx.replyWithMarkdown(message);
   }
-
-  // @Action(MarkupCallbackButtonName.MarkAsVisited)
-  // async onChangeVisitStatusCommand(@Ctx() ctx: Context): Promise<void> {
-  //   await this.notificationBotService.updateVisitStatus(ctx);
-  // }
 }

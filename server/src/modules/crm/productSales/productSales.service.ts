@@ -7,6 +7,7 @@ import { ClientSession, Connection, Types } from 'mongoose';
 import { NotificationBotService } from '../../telegram/crm-bot/notification/notification.service';
 import { TArray } from '@custom-types';
 import { CrmBotService } from '../../telegram/crm-bot/crm-bot.service';
+import { AuthService } from '../../auth/auth.service';
 import {
   ProductSale,
   ProductSaleModel,
@@ -32,6 +33,7 @@ export class CrmProductSalesService {
 
   constructor(
     private configService: ConfigService,
+    private readonly authService: AuthService,
     private botService: CrmBotService,
     private notificationBotService: NotificationBotService,
     private promOrdersService: PromOrdersService,
@@ -81,10 +83,9 @@ export class CrmProductSalesService {
       ? await this.userModel.getAdmin()
       : await this.userModel.getProvider();
 
-    const url = await this.botService.buildLoginURL(
-      provider.telegramId,
-      `/sale/${productSaleId}`,
-    );
+    const port = this.configService.get('client.localPort') || 3000;
+    const token = this.authService.generateAuthToken(provider);
+    const url = `http://localhost:${port}/sale/${productSaleId}?token=${token.accessToken}`;
 
     this.logger.debug('Notify Provider User:', {
       name: provider.name,
@@ -191,14 +192,18 @@ export class CrmProductSalesService {
       throw new HttpException('Product Sale not found', HttpStatus.NOT_FOUND);
     }
 
-    this.logger.debug('Set Product Sale Prom order:', {
+    this.logger.debug('Set Product Sale order:', {
       productSaleId: data.productSaleId,
       promOrderId: data.promOrderId,
+      rozetkaOrderId: data.rozetkaOrderId,
+      platform: data.platform,
     });
 
     const updatedProductSale = await this.productSaleModel.setSaleOrder(
       productSale._id,
       data.promOrderId,
+      data.rozetkaOrderId,
+      data.platform,
     );
 
     return updatedProductSale;

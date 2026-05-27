@@ -45,6 +45,14 @@ export type CategoryModel = Model<CategoryDocument> & TStaticMethods;
   collection: 'categories',
 })
 export class Category {
+  @Prop({
+    type: SchemaTypes.ObjectId,
+    ref: 'Company',
+    required: true,
+    index: true,
+  })
+  companyId: Types.ObjectId;
+
   @Prop({ type: String, required: true })
   name: string;
 

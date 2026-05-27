@@ -1,5 +1,5 @@
-import React, { useContext, useEffect, useState } from "react";
-import { GlobalContext } from "../../../../contexts/global";
+import React, { useEffect, useState } from "react";
+import { useAuth } from "../../../../contexts/AuthContext";
 import { UserRole } from "../../../CurrentUser";
 import { SaleStatus } from "../../utils";
 import { Button, Form, Select } from "antd";
@@ -17,7 +17,7 @@ import { useNavigate } from "react-router-dom";
 import { dateToStr } from "../../../../utils/date";
 
 export function FullSale({ sale, setSale }) {
-  const { currentUser } = useContext(GlobalContext);
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [saleStatus, setSaleStatus] = useState(sale.status);
 
@@ -30,10 +30,10 @@ export function FullSale({ sale, setSale }) {
   }, [sale.status]);
 
   const isCurrentUserProvider = [UserRole.Admin, UserRole.Provider].includes(
-    currentUser.role
+    user?.role
   );
   const isCurrentUserSales = [UserRole.Admin, UserRole.Sales].includes(
-    currentUser.role
+    user?.role
   );
 
   const isChangeable =
@@ -194,6 +194,37 @@ export function FullSale({ sale, setSale }) {
             <span>
               <b>ID:</b> {sale._id}
             </span>
+            {sale.platform && (
+              <span>
+                <b>Платформа:</b>{" "}
+                <span
+                  style={{
+                    backgroundColor:
+                      sale.platform === "rozetka" ? "#389e0d" : "#722ed1",
+                    color: "white",
+                    padding: "2px 6px",
+                    borderRadius: "4px",
+                    fontSize: "11px",
+                    fontWeight: "bold",
+                    marginLeft: "4px",
+                  }}
+                >
+                  {sale.platform === "rozetka" ? "Rozetka" : "Prom.ua"}
+                </span>
+              </span>
+            )}
+            {sale.platform === "rozetka" && sale.rozetkaOrderId && (
+              <span>
+                <b>Заказ Rozetka:</b>{" "}
+                <b style={{ color: "#1890ff" }}>#{sale.rozetkaOrderId}</b>
+              </span>
+            )}
+            {(sale.platform === "prom" || !sale.platform) && sale.promOrderId && (
+              <span>
+                <b>Заказ Prom:</b>{" "}
+                <b style={{ color: "#1890ff" }}>#{sale.promOrderId}</b>
+              </span>
+            )}
             <span>
               <b>Колличевство:</b> {sale.count} шт
             </span>

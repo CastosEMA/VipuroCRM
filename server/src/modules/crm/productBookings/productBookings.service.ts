@@ -16,6 +16,7 @@ import { TArray } from '@custom-types';
 import { MarkdownHelper } from '../../telegram/common/helpers';
 import { CrmBotService } from '../../telegram/crm-bot/crm-bot.service';
 import { DisapproveProductBookingDto } from './dto/disapprove-product-booking.dto';
+import { AuthService } from '../../auth/auth.service';
 import { InjectQueue } from '@nestjs/bull';
 import {
   syncProductsByCategoryName,
@@ -33,6 +34,7 @@ export class CrmProductBookingsService {
 
   constructor(
     private configService: ConfigService,
+    private readonly authService: AuthService,
     protected botService: CrmBotService,
     protected notificationBotService: NotificationBotService,
     private syncPromService: SyncPromService,
@@ -89,10 +91,9 @@ export class CrmProductBookingsService {
       ? await this.userModel.getAdmin()
       : await this.userModel.getProvider();
 
-    const url = await this.botService.buildLoginURL(
-      provider.telegramId,
-      `/booking/${productBookingId}`,
-    );
+    const port = this.configService.get('client.localPort') || 3000;
+    const token = this.authService.generateAuthToken(provider);
+    const url = `http://localhost:${port}/booking/${productBookingId}?token=${token.accessToken}`;
 
     this.logger.debug('Notify Provider User:', {
       name: provider.name,
@@ -126,10 +127,9 @@ export class CrmProductBookingsService {
     details: Array<TArray.Pair<string, string | number>>,
   ) {
     const sales = await this.userModel.getByTelegram(userTelegramId);
-    const bookingUrl = await this.botService.buildLoginURL(
-      sales.telegramId,
-      `/booking/${productBookingId}`,
-    );
+    const port = this.configService.get('client.localPort') || 3000;
+    const salesToken = this.authService.generateAuthToken(sales);
+    const bookingUrl = `http://localhost:${port}/booking/${productBookingId}?token=${salesToken.accessToken}`;
 
     this.logger.debug('Notify Sales User:', {
       name: sales.name,
@@ -140,29 +140,29 @@ export class CrmProductBookingsService {
     let title: string;
     const buttons = [];
     if (productBookingStatus === ProductBookingStatus.Approve) {
-      title = 'Подтверждение';
+      title = 'Підтвердження';
 
       const saleUrl = bookingUrl.replace(
         `/booking/${productBookingId}`,
         `/sale/${productSaleId}`,
       );
 
-      buttons.push(['Просмотреть Бронирование', bookingUrl]);
-      buttons.push(['Просмотреть Продажу', saleUrl]);
+      buttons.push(['Переглянути Бронювання', bookingUrl]);
+      buttons.push(['Переглянути Продаж', saleUrl]);
     } else {
-      title = 'Отказ';
-
-      buttons.push(['Просмотреть', bookingUrl]);
+      title = 'Відмова';
+      buttons.push(['Переглянути', bookingUrl]);
     }
 
     await this.notificationBotService.send({
       to: String(sales.telegramId),
       photo: photoURL,
-      title: `${title} Бронирования`,
+      title: `${title} Бронювання`,
       buttons,
       details,
     });
   }
+
 
   public async getById(id: Types.ObjectId) {
     this.logger.debug('Get Product Booking by id:', { id });

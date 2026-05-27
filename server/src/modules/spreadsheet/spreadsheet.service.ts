@@ -125,10 +125,13 @@ export class SpreadsheetService implements OnModuleInit {
     );
 
     this.logger.debug('Auth in Google Sheet');
-    await this.doc.useServiceAccountAuth(this.docCredentials);
-
-    this.logger.debug('Load Google Sheet info');
-    await this.doc.loadInfo();
+    try {
+      await this.doc.useServiceAccountAuth(this.docCredentials);
+      this.logger.debug('Load Google Sheet info');
+      await this.doc.loadInfo();
+    } catch (error) {
+      this.logger.error('Failed to authenticate with Google Sheet. Sync is disabled.', error);
+    }
   }
 
   private async checkRequestLimitsAndWait() {

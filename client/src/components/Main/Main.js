@@ -9,15 +9,14 @@ import "./Main.css";
 
 export function Main() {
   return (
-    <Auth>
-      <div className={"main"}>
-        <CurrentUser />
-        <div className={"body"}>
-          <Navigation />
+    <div className={"main"}>
+      <CurrentUser />
+      <div className={"body"}>
+        <Navigation />
+        <div className="page-container">
           <Outlet />
         </div>
-        <NotificationContainer />
       </div>
-    </Auth>
+    </div>
   );
 }

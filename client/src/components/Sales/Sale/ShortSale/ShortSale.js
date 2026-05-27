@@ -1,18 +1,18 @@
 import { Button } from "antd";
 import { useNavigate } from "react-router-dom";
-import React, { useContext } from "react";
+import React from "react";
 import "./ShortSale.css";
 import { dateToStr } from "../../../../utils/date";
 import { toHumanReadableStatus } from "../../utils";
-import { GlobalContext } from "../../../../contexts/global";
+import { useAuth } from "../../../../contexts/AuthContext";
 import { UserRole } from "../../../CurrentUser";
 
 export function ShortSale({ sale, changeView }) {
-  const { currentUser } = useContext(GlobalContext);
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const isCurrentUserProvider = [UserRole.Admin, UserRole.Provider].includes(
-    currentUser.role
+    user?.role
   );
 
   const { product } = sale;
@@ -101,6 +101,37 @@ export function ShortSale({ sale, changeView }) {
               {toHumanReadableStatus(sale.status)}
             </b>
           </span>
+          {sale.platform && (
+            <span>
+              <b>Платформа:</b>{" "}
+              <span
+                style={{
+                  backgroundColor:
+                    sale.platform === "rozetka" ? "#389e0d" : "#722ed1",
+                  color: "white",
+                  padding: "2px 6px",
+                  borderRadius: "4px",
+                  fontSize: "11px",
+                  fontWeight: "bold",
+                  marginLeft: "4px",
+                }}
+              >
+                {sale.platform === "rozetka" ? "Rozetka" : "Prom.ua"}
+              </span>
+            </span>
+          )}
+          {sale.platform === "rozetka" && sale.rozetkaOrderId && (
+            <span>
+              <b>Заказ Rozetka:</b>{" "}
+              <b style={{ color: "#1890ff" }}>#{sale.rozetkaOrderId}</b>
+            </span>
+          )}
+          {(sale.platform === "prom" || !sale.platform) && sale.promOrderId && (
+            <span>
+              <b>Заказ Prom:</b>{" "}
+              <b style={{ color: "#1890ff" }}>#{sale.promOrderId}</b>
+            </span>
+          )}
           <span>
             <b>Колличевство:</b> {sale.count} шт
           </span>

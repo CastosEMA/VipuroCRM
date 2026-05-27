@@ -19,12 +19,13 @@ import { TranslateModule } from './modules/translate/translate.module';
 import { RedisModule } from './modules/redis/redis.module';
 import { JobModule } from './modules/job/job.module';
 import { AdminModule } from './modules/admin/admin.module';
-import { SpreadsheetModule } from './modules/spreadsheet/spreadsheet.module';
 import { CrmModule } from './modules/crm/crm.module';
 import { SyncModule } from './modules/sync/sync.module';
-import { NgrokModule } from './modules/ngrok/ngrok.module';
 import { PromModule } from './modules/prom/prom.module';
+import { RozetkaModule } from './modules/rozetka/rozetka.module';
 import { NovaposhtaModule } from './modules/novaposhta/novaposhta.module';
+import { CompanyModule } from './modules/company/company.module';
+import { AuthModule } from './modules/auth/auth.module';
 
 @Module({
   imports: [
@@ -44,18 +45,24 @@ import { NovaposhtaModule } from './modules/novaposhta/novaposhta.module';
           retryAttempts: 3,
           retryDelay: 500,
           replicaSet: 'rs0',
+          connectionFactory: (connection) => {
+            const { tenantPlugin } = require('./database/plugins/tenant.plugin');
+            connection.plugin(tenantPlugin);
+            return connection;
+          },
         };
       },
     }),
     SeedsModule,
-    RedisModule, // global
-    NgrokModule, // global
-    SpreadsheetModule, // global
-    JobModule, // global
-    TranslateModule, // global
+    RedisModule,       // global
+    JobModule,         // global
+    TranslateModule,   // global
+    CompanyModule,     // global — multi-tenancy
+    AuthModule,
     TelegramModule,
     MicrotronModule,
     PromModule,
+    RozetkaModule,
     NovaposhtaModule,
     SyncModule,
     CrmModule,
@@ -88,6 +95,7 @@ export class AppModule implements NestModule {
             }
           },
         }),
+        require('./common/middleware/tenant.middleware').TenantMiddleware,
         LoggerMiddleware,
       )
       .exclude({ path: '/admin/jobs/api/queues', method: RequestMethod.ALL })

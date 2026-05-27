@@ -25,6 +25,7 @@ import { CrmProductSalesController } from './productSales/productSales.controlle
 import { CrmProductSalesService } from './productSales/productSales.service';
 import { PromModule } from '../prom/prom.module';
 import { NovaposhtaModule } from '../novaposhta/novaposhta.module';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { NovaposhtaModule } from '../novaposhta/novaposhta.module';
     TelegramModule,
     PromModule,
     NovaposhtaModule,
+    AuthModule,
     MongooseModule.forFeature([
       {
         name: User.name,

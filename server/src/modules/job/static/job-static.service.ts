@@ -7,9 +7,11 @@ import {
   reloadSheetName,
   syncProductsName,
   syncPromOrdersName,
+  syncRozetkaOrdersName,
   TReloadSheetProcessorQueue,
   TSyncProductsProcessorQueue,
   TSyncPromOrdersProcessorQueue,
+  TSyncRozetkaOrdersProcessorQueue,
 } from './consumers';
 
 @Injectable()
@@ -25,10 +27,12 @@ export class JobStaticService implements OnModuleInit {
     private syncProductsQueue: TSyncProductsProcessorQueue,
     @InjectQueue(syncPromOrdersName)
     private syncPromOrdersQueue: TSyncPromOrdersProcessorQueue,
+    @InjectQueue(syncRozetkaOrdersName)
+    private syncRozetkaOrdersQueue: TSyncRozetkaOrdersProcessorQueue,
     @InjectQueue(reloadSheetName)
     private reloadSheetQueue: TReloadSheetProcessorQueue,
   ) {
-    this.staticQueues.push(...[reloadSheetQueue, syncPromOrdersQueue]);
+    this.staticQueues.push(...[reloadSheetQueue, syncPromOrdersQueue, syncRozetkaOrdersQueue]);
     this.formerStaticQueues.push(...[syncProductsQueue]);
   }
 
