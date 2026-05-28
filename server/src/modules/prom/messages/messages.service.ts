@@ -68,32 +68,42 @@ export class PromMessagesService {
 
   // ==================== CHAT API ====================
 
-  public async getChatRooms(token: string, status?: string) {
-    this.logger.debug('Get chat rooms');
-    const params: Record<string, any> = { limit: 20 };
-    if (status) params.status = status;
+  public async getChatRooms(token: string, dto: {
+    status?: string;
+    limit?: number;
+    offset?: number;
+    sort?: string;
+  } = {}) {
+    this.logger.debug('Get chat rooms:', dto);
+    const params: Record<string, any> = {};
+    if (dto.status) params.status = dto.status;
+    if (dto.limit) params.limit = dto.limit;
+    if (dto.offset) params.offset = dto.offset;
+    if (dto.sort) params.sort = dto.sort;
 
     const { data } = await axios.get(`${PROM_API_BASE}/chat/rooms`, {
       headers: this.getHeaders(token),
       params,
     });
+    this.logger.debug('Chat rooms raw response:', JSON.stringify(data).slice(0, 1000));
     return data;
   }
 
   public async getChatMessagesHistory(token: string, dto: GetChatMessagesHistoryDto) {
     this.logger.debug('Get chat messages history:', dto);
     const params: Record<string, any> = {};
-    if (dto.status) params.status = dto.status;
+    if (dto.room_ident) params.room_ident = dto.room_ident;
+    if (dto.user_id) params.user_id = dto.user_id;
     if (dto.limit) params.limit = dto.limit;
     if (dto.offset) params.offset = dto.offset;
-    if (dto.user_id) params.user_id = dto.user_id;
-    if (dto.room_ident) params.room_ident = dto.room_ident;
+    if (dto.status) params.status = dto.status;
     if (dto.project) params.project = dto.project;
 
     const { data } = await axios.get(`${PROM_API_BASE}/chat/messages_history`, {
       headers: this.getHeaders(token),
       params,
     });
+    this.logger.debug('Chat history raw response:', JSON.stringify(data).slice(0, 1000));
     return data;
   }
 

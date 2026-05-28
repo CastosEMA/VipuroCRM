@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 import { NotificationManager } from "react-notifications";
 import { useAuth } from "../../contexts/AuthContext";
@@ -6,36 +6,21 @@ import { isUnauthorizedError } from "../../utils";
 import { API_URL } from "../../api/baseURL";
 import "./PromMessages.css";
 
-const STATUS_LABELS = {
-  unread: { label: "Непрочитано", color: "#f0a500" },
-  read: { label: "Прочитано", color: "#52c41a" },
-  deleted: { label: "Видалено", color: "#ff4d4f" },
-};
-
-const TAB_MESSAGES = "messages";
-const TAB_CHATS = "chats";
-
 export function PromMessages() {
   const { logout } = useAuth();
 
-  const [activeTab, setActiveTab] = useState(TAB_MESSAGES);
-
-  // === MESSAGES state ===
-  const [messages, setMessages] = useState([]);
-  const [messagesLoading, setMessagesLoading] = useState(false);
-  const [messagesFilter, setMessagesFilter] = useState("unread");
-  const [selectedMessage, setSelectedMessage] = useState(null);
-  const [replyText, setReplyText] = useState("");
-  const [replying, setReplying] = useState(false);
-
-  // === CHATS state ===
+  // === ROOMS state ===
   const [chatRooms, setChatRooms] = useState([]);
   const [chatsLoading, setChatsLoading] = useState(false);
+
+  // === ACTIVE CHAT state ===
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [chatHistory, setChatHistory] = useState([]);
   const [chatHistoryLoading, setChatHistoryLoading] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [sending, setSending] = useState(false);
+
+  const chatEndRef = useRef(null);
 
   const handleError = useCallback((err) => {
     if (isUnauthorizedError(err)) { logout(); return; }
@@ -48,102 +33,89 @@ export function PromMessages() {
     }
   }, [logout]);
 
-  // ==================== LOAD MESSAGES ====================
-  const loadMessages = useCallback(async (status = "unread") => {
-    setMessagesLoading(true);
-    try {
-      const params = {};
-      if (status && status !== "all") params.status = status;
-      const { data } = await axios.get(API_URL.PROM_MESSAGES.LIST, { params });
-      setMessages(data?.messages || []);
-    } catch (err) {
-      handleError(err);
-    } finally {
-      setMessagesLoading(false);
-    }
-  }, [handleError]);
-
-  useEffect(() => {
-    if (activeTab === TAB_MESSAGES) loadMessages(messagesFilter);
-  }, [activeTab, messagesFilter]);
-
-  const markRead = async (ids) => {
-    try {
-      await axios.post(API_URL.PROM_MESSAGES.SET_STATUS, { status: "read", ids });
-      setMessages((prev) => prev.map((m) => ids.includes(m.id) ? { ...m, status: "read" } : m));
-    } catch (err) { handleError(err); }
-  };
-
-  const handleSelectMessage = (msg) => {
-    setSelectedMessage(msg);
-    setReplyText("");
-    if (msg.status === "unread") markRead([msg.id]);
-  };
-
-  const handleReply = async () => {
-    if (!replyText.trim() || !selectedMessage) return;
-    setReplying(true);
-    try {
-      await axios.post(API_URL.PROM_MESSAGES.REPLY, { id: selectedMessage.id, message: replyText });
-      NotificationManager.success("Відповідь надіслано!", "Успіх", 4000);
-      setReplyText("");
-    } catch (err) { handleError(err); } finally { setReplying(false); }
-  };
-
-  const handleDeleteMessage = async (id) => {
-    try {
-      await axios.post(API_URL.PROM_MESSAGES.SET_STATUS, { status: "deleted", ids: [id] });
-      setMessages((prev) => prev.filter((m) => m.id !== id));
-      if (selectedMessage?.id === id) setSelectedMessage(null);
-      NotificationManager.success("Повідомлення видалено", "", 3000);
-    } catch (err) { handleError(err); }
-  };
-
   // ==================== LOAD CHAT ROOMS ====================
   const loadChatRooms = useCallback(async () => {
     setChatsLoading(true);
     try {
       const { data } = await axios.get(API_URL.PROM_MESSAGES.CHAT_ROOMS);
-      setChatRooms(data?.data?.rooms || []);
-    } catch (err) { handleError(err); } finally { setChatsLoading(false); }
+      const rooms = data?.data?.rooms || data?.rooms || [];
+      setChatRooms(rooms);
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setChatsLoading(false);
+    }
   }, [handleError]);
 
   useEffect(() => {
-    if (activeTab === TAB_CHATS) loadChatRooms();
-  }, [activeTab]);
+    loadChatRooms();
+  }, []);
 
+  // Scroll to bottom when new messages arrive
+  useEffect(() => {
+    if (chatEndRef.current) {
+      chatEndRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [chatHistory]);
+
+  // ==================== LOAD CHAT HISTORY ====================
   const loadChatHistory = async (room) => {
     setSelectedRoom(room);
     setChatInput("");
     setChatHistoryLoading(true);
     try {
-      const { data } = await axios.post(API_URL.PROM_MESSAGES.CHAT_HISTORY, {
-        room_ident: room.ident,
-        limit: 50,
+      const { data } = await axios.get(API_URL.PROM_MESSAGES.CHAT_HISTORY, {
+        params: { room_ident: room.ident, limit: 50 },
       });
-      const msgs = data?.data?.messages || [];
-      setChatHistory(msgs.reverse());
-    } catch (err) { handleError(err); } finally { setChatHistoryLoading(false); }
+      const msgs = data?.data?.messages || data?.messages || [];
+      setChatHistory([...msgs].reverse());
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setChatHistoryLoading(false);
+    }
   };
 
-  const handleSendChatMessage = async () => {
+  // ==================== SEND MESSAGE ====================
+  const handleSend = async () => {
     if (!chatInput.trim() || !selectedRoom) return;
+    const text = chatInput.trim();
     setSending(true);
+    setChatInput("");
     try {
       await axios.post(API_URL.PROM_MESSAGES.CHAT_SEND, {
         room_ident: selectedRoom.ident,
-        body: chatInput,
+        body: text,
       });
-      setChatInput("");
-      NotificationManager.success("Повідомлення надіслано!", "", 3000);
-      await loadChatHistory(selectedRoom);
-    } catch (err) { handleError(err); } finally { setSending(false); }
+      // Append sent message locally immediately
+      setChatHistory((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          body: text,
+          is_sender: true,
+          date_sent: new Date().toISOString(),
+        },
+      ]);
+    } catch (err) {
+      handleError(err);
+      setChatInput(text); // restore on error
+    } finally {
+      setSending(false);
+    }
   };
 
   const formatDate = (dateStr) => {
     if (!dateStr) return "";
     const d = new Date(dateStr);
-    return d.toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleString("uk-UA", {
+      day: "2-digit", month: "2-digit",
+      hour: "2-digit", minute: "2-digit",
+    });
+  };
+
+  const getRoomPreview = (room) => {
+    return room.last_message?.body || room.ident || "—";
   };
 
   // ==================== RENDER ====================
@@ -153,221 +125,133 @@ export function PromMessages() {
       <div className="pm-header">
         <div className="pm-header-left">
           <span className="pm-icon">💬</span>
-          <h2 className="pm-title">Повідомлення Prom.ua</h2>
+          <h2 className="pm-title">Чати Prom.ua</h2>
         </div>
-        <div className="pm-tabs">
-          <button
-            className={`pm-tab ${activeTab === TAB_MESSAGES ? "pm-tab--active" : ""}`}
-            onClick={() => setActiveTab(TAB_MESSAGES)}
-          >
-            📩 Запити
-          </button>
-          <button
-            className={`pm-tab ${activeTab === TAB_CHATS ? "pm-tab--active" : ""}`}
-            onClick={() => setActiveTab(TAB_CHATS)}
-          >
-            💬 Чати
-          </button>
-        </div>
+        <button className="pm-refresh-btn" onClick={loadChatRooms} title="Оновити список">⟳</button>
       </div>
 
-      {/* ===== MESSAGES TAB ===== */}
-      {activeTab === TAB_MESSAGES && (
-        <div className="pm-split">
-          {/* LEFT: list */}
-          <div className="pm-list-panel">
-            <div className="pm-filter-row">
-              {["unread", "read", "all"].map((s) => (
-                <button
-                  key={s}
-                  className={`pm-filter-btn ${messagesFilter === s ? "pm-filter-btn--active" : ""}`}
-                  onClick={() => setMessagesFilter(s)}
+      <div className="pm-split">
+        {/* LEFT: rooms list */}
+        <div className="pm-list-panel">
+          {chatsLoading ? (
+            <div className="pm-loader">
+              <div className="pm-spinner" />
+              <span>Завантаження чатів...</span>
+            </div>
+          ) : chatRooms.length === 0 ? (
+            <div className="pm-empty-rooms">
+              <span>💬</span>
+              <p>Чатів не знайдено</p>
+              <small>Активні чати з покупцями з'являться тут</small>
+            </div>
+          ) : (
+            <div className="pm-rooms-list">
+              {chatRooms.map((room) => (
+                <div
+                  key={room.id || room.ident}
+                  className={`pm-room-item ${selectedRoom?.ident === room.ident ? "pm-room-item--active" : ""}`}
+                  onClick={() => loadChatHistory(room)}
                 >
-                  {s === "unread" ? "Непрочитані" : s === "read" ? "Прочитані" : "Всі"}
-                </button>
+                  <div className="pm-room-avatar">
+                    {(room.buyer_name || "П")[0].toUpperCase()}
+                  </div>
+                  <div className="pm-room-info">
+                    <div className="pm-room-name">
+                      {room.buyer_name || `Покупець #${room.buyer_client_id || "?"}`}
+                    </div>
+                    <div className="pm-room-preview">{getRoomPreview(room)}</div>
+                  </div>
+                  <div className="pm-room-meta">
+                    <div className="pm-room-time">{formatDate(room.date_sent || room.updated_at)}</div>
+                    {room.unread_count > 0 && (
+                      <div className="pm-unread-badge">{room.unread_count}</div>
+                    )}
+                  </div>
+                </div>
               ))}
-              <button className="pm-refresh-btn" onClick={() => loadMessages(messagesFilter)} title="Оновити">⟳</button>
             </div>
+          )}
+        </div>
 
-            {messagesLoading ? (
-              <div className="pm-loader">
-                <div className="pm-spinner" />
-                <span>Завантаження...</span>
-              </div>
-            ) : messages.length === 0 ? (
-              <div className="pm-empty">📭 Повідомлень не знайдено</div>
-            ) : (
-              <div className="pm-msg-list">
-                {messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`pm-msg-item ${selectedMessage?.id === msg.id ? "pm-msg-item--selected" : ""} ${msg.status === "unread" ? "pm-msg-item--unread" : ""}`}
-                    onClick={() => handleSelectMessage(msg)}
-                  >
-                    <div className="pm-msg-item-header">
-                      <span className="pm-msg-name">{msg.client_full_name || "—"}</span>
-                      <span className="pm-msg-date">{formatDate(msg.date_created)}</span>
-                    </div>
-                    <div className="pm-msg-subject">{msg.subject || "(Без теми)"}</div>
-                    <div className="pm-msg-preview">{msg.message?.slice(0, 80)}{msg.message?.length > 80 ? "…" : ""}</div>
-                    <div className="pm-msg-item-footer">
-                      <span className="pm-status-badge" style={{ background: STATUS_LABELS[msg.status]?.color + "22", color: STATUS_LABELS[msg.status]?.color, border: `1px solid ${STATUS_LABELS[msg.status]?.color}` }}>
-                        {STATUS_LABELS[msg.status]?.label}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* RIGHT: detail */}
-          <div className="pm-detail-panel">
-            {!selectedMessage ? (
-              <div className="pm-detail-empty">
-                <span>📨</span>
-                <p>Оберіть повідомлення зі списку</p>
-              </div>
-            ) : (
-              <div className="pm-detail">
-                <div className="pm-detail-head">
-                  <div>
-                    <div className="pm-detail-name">{selectedMessage.client_full_name}</div>
-                    <div className="pm-detail-meta">
-                      {selectedMessage.phone && <span>📞 {selectedMessage.phone}</span>}
-                      {selectedMessage.product_id && <span>🛒 Товар #{selectedMessage.product_id}</span>}
-                      <span>🕐 {formatDate(selectedMessage.date_created)}</span>
-                    </div>
-                  </div>
-                  <button className="pm-delete-btn" onClick={() => handleDeleteMessage(selectedMessage.id)} title="Видалити">🗑</button>
+        {/* RIGHT: chat window */}
+        <div className="pm-chat-window">
+          {!selectedRoom ? (
+            <div className="pm-no-chat">
+              <span>👈</span>
+              <p>Оберіть чат зі списку зліва</p>
+            </div>
+          ) : (
+            <>
+              {/* Chat header */}
+              <div className="pm-chat-header">
+                <div className="pm-chat-header-avatar">
+                  {(selectedRoom.buyer_name || "П")[0].toUpperCase()}
                 </div>
+                <div>
+                  <div className="pm-chat-header-name">
+                    {selectedRoom.buyer_name || `Покупець #${selectedRoom.buyer_client_id}`}
+                  </div>
+                  <div className="pm-chat-header-ident">{selectedRoom.ident}</div>
+                </div>
+              </div>
 
-                {selectedMessage.subject && (
-                  <div className="pm-detail-subject">Тема: {selectedMessage.subject}</div>
-                )}
-
-                <div className="pm-detail-body">{selectedMessage.message}</div>
-
-                <div className="pm-reply-block">
-                  <div className="pm-reply-label">Відповісти:</div>
-                  <textarea
-                    className="pm-reply-textarea"
-                    placeholder="Ваша відповідь (до 1000 символів)..."
-                    value={replyText}
-                    maxLength={1000}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    rows={4}
-                  />
-                  <div className="pm-reply-footer">
-                    <span className="pm-char-count">{replyText.length}/1000</span>
-                    <button
-                      className="pm-send-btn"
-                      onClick={handleReply}
-                      disabled={!replyText.trim() || replying}
+              {/* Messages */}
+              <div className="pm-chat-messages">
+                {chatHistoryLoading ? (
+                  <div className="pm-loader">
+                    <div className="pm-spinner" />
+                  </div>
+                ) : chatHistory.length === 0 ? (
+                  <div className="pm-no-msgs">Немає повідомлень</div>
+                ) : (
+                  chatHistory.map((msg, i) => (
+                    <div
+                      key={msg.id || i}
+                      className={`pm-bubble-row ${msg.is_sender ? "pm-bubble-row--right" : ""}`}
                     >
-                      {replying ? "Відправка…" : "Надіслати ✉️"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ===== CHATS TAB ===== */}
-      {activeTab === TAB_CHATS && (
-        <div className="pm-split">
-          {/* LEFT: rooms */}
-          <div className="pm-list-panel">
-            <div className="pm-filter-row">
-              <span className="pm-filter-label">Чат-кімнати</span>
-              <button className="pm-refresh-btn" onClick={loadChatRooms} title="Оновити">⟳</button>
-            </div>
-
-            {chatsLoading ? (
-              <div className="pm-loader">
-                <div className="pm-spinner" />
-                <span>Завантаження...</span>
-              </div>
-            ) : chatRooms.length === 0 ? (
-              <div className="pm-empty">💬 Чатів не знайдено</div>
-            ) : (
-              <div className="pm-msg-list">
-                {chatRooms.map((room) => (
-                  <div
-                    key={room.id}
-                    className={`pm-msg-item ${selectedRoom?.id === room.id ? "pm-msg-item--selected" : ""}`}
-                    onClick={() => loadChatHistory(room)}
-                  >
-                    <div className="pm-msg-item-header">
-                      <span className="pm-msg-name">Покупець #{room.buyer_client_id || "—"}</span>
-                      <span className="pm-msg-date">{formatDate(room.date_sent)}</span>
-                    </div>
-                    <div className="pm-msg-preview pm-room-ident">{room.ident}</div>
-                    <div className="pm-msg-item-footer">
-                      <span className="pm-status-badge" style={{ background: room.status === "active" ? "#52c41a22" : "#ccc2", color: room.status === "active" ? "#52c41a" : "#888", border: `1px solid ${room.status === "active" ? "#52c41a" : "#ccc"}` }}>
-                        {room.status === "active" ? "Активний" : room.status}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* RIGHT: chat history */}
-          <div className="pm-detail-panel pm-chat-panel">
-            {!selectedRoom ? (
-              <div className="pm-detail-empty">
-                <span>💬</span>
-                <p>Оберіть чат зі списку</p>
-              </div>
-            ) : (
-              <>
-                <div className="pm-chat-header">
-                  <span>Покупець #{selectedRoom.buyer_client_id}</span>
-                  <span className="pm-room-ident-small">{selectedRoom.ident}</span>
-                </div>
-
-                <div className="pm-chat-history">
-                  {chatHistoryLoading ? (
-                    <div className="pm-loader">
-                      <div className="pm-spinner" />
-                    </div>
-                  ) : chatHistory.length === 0 ? (
-                    <div className="pm-empty">Немає повідомлень</div>
-                  ) : (
-                    chatHistory.map((msg) => (
-                      <div key={msg.id} className={`pm-bubble-wrap ${msg.is_sender ? "pm-bubble-wrap--right" : ""}`}>
-                        <div className={`pm-bubble ${msg.is_sender ? "pm-bubble--sent" : "pm-bubble--received"}`}>
-                          {!msg.is_sender && <div className="pm-bubble-author">{msg.user_name || "Покупець"}</div>}
-                          <div className="pm-bubble-text">{msg.body}</div>
-                          <div className="pm-bubble-time">{formatDate(msg.date_sent)}</div>
+                      {!msg.is_sender && (
+                        <div className="pm-bubble-avatar">
+                          {(selectedRoom.buyer_name || "П")[0].toUpperCase()}
                         </div>
+                      )}
+                      <div className={`pm-bubble ${msg.is_sender ? "pm-bubble--mine" : "pm-bubble--theirs"}`}>
+                        <div className="pm-bubble-body">{msg.body}</div>
+                        <div className="pm-bubble-time">{formatDate(msg.date_sent)}</div>
                       </div>
-                    ))
-                  )}
-                </div>
+                    </div>
+                  ))
+                )}
+                <div ref={chatEndRef} />
+              </div>
 
-                <div className="pm-chat-input-row">
-                  <input
-                    className="pm-chat-input"
-                    placeholder="Написати повідомлення..."
-                    value={chatInput}
-                    maxLength={2000}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendChatMessage(); } }}
-                  />
-                  <button className="pm-send-btn pm-send-btn--chat" onClick={handleSendChatMessage} disabled={!chatInput.trim() || sending}>
-                    {sending ? "…" : "➤"}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
+              {/* Input */}
+              <div className="pm-input-row">
+                <textarea
+                  className="pm-input-field"
+                  placeholder="Напишіть повідомлення... (Enter — надіслати)"
+                  value={chatInput}
+                  maxLength={2000}
+                  rows={2}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend();
+                    }
+                  }}
+                />
+                <button
+                  className={`pm-send-btn ${sending ? "pm-send-btn--loading" : ""}`}
+                  onClick={handleSend}
+                  disabled={!chatInput.trim() || sending}
+                >
+                  {sending ? "…" : "➤"}
+                </button>
+              </div>
+            </>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

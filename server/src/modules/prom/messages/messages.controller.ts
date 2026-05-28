@@ -97,20 +97,28 @@ export class PromMessagesController {
   async getChatRooms(
     @CurrentUser() user: UserDocument,
     @Query('status') status?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Query('sort') sort?: string,
   ) {
     const token = await getTokenOrThrow(user, this.companyService);
-    return this.promMessagesService.getChatRooms(token, status);
+    return this.promMessagesService.getChatRooms(token, {
+      status,
+      limit: limit ? Number(limit) : undefined,
+      offset: offset ? Number(offset) : undefined,
+      sort,
+    });
   }
 
-  @Post('/chat/history')
+  @Get('/chat/history')
   @HttpCode(200)
   @Auth(UserRole.General)
   async getChatHistory(
     @CurrentUser() user: UserDocument,
-    @Body() dto: GetChatMessagesHistoryDto,
+    @Query() query: GetChatMessagesHistoryDto,
   ) {
     const token = await getTokenOrThrow(user, this.companyService);
-    return this.promMessagesService.getChatMessagesHistory(token, dto);
+    return this.promMessagesService.getChatMessagesHistory(token, query);
   }
 
   @Post('/chat/send')
