@@ -13,6 +13,7 @@ import { SalesPage } from "./pages/sales";
 import { LoginPage } from "./pages/login";
 import { RegisterPage } from "./pages/register";
 import { SettingsPage } from "./pages/settings";
+import { MessagesPage } from "./pages/messages";
 import { AuthProvider } from "./contexts/AuthContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 
@@ -43,9 +44,8 @@ const router = createBrowserRouter([
             element: <ProductsPage />,
           },
           {
-            path: "/:id",
-            loader: ({ params }) => ({ id: params["id"] }),
-            element: <ProductsPage />,
+            path: "/messages",
+            element: <MessagesPage />,
           },
           {
             path: "/booking/*",
@@ -64,6 +64,11 @@ const router = createBrowserRouter([
           {
             path: "/settings",
             element: <SettingsPage />,
+          },
+          {
+            path: "/:id",
+            loader: ({ params }) => ({ id: params["id"] }),
+            element: <ProductsPage />,
           },
         ],
       },

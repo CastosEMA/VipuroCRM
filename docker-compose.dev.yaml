@@ -21,8 +21,7 @@ services:
       - /client/node_modules
     tty: true
     restart: "always"
-    entrypoint: /bin/bash
-    command: -s
+    command: npm start
 
   api:
     container_name: crm_api
@@ -44,8 +43,7 @@ services:
       - /server/node_modules
     tty: true
     restart: "always"
-    entrypoint: /bin/bash
-    command: -s
+    command: npm run start:dev
 
   database:
     image: mongo:4.4

@@ -1,0 +1,12 @@
+.prom-products-container {
+  padding: 20px;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  margin-top: 20px;
+}
+.prom-products-error {
+  color: red;
+  padding: 20px;
+  text-align: center;
+}

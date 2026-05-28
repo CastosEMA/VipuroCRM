@@ -1,4 +1,5 @@
 import { FindProduct, Products } from "../../components/Products";
+import { PromProducts } from "../../components/PromProducts";
 import { useLoaderData, useLocation, useNavigate } from "react-router-dom";
 import React, { useState } from "react";
 import { Button } from "antd";
@@ -44,6 +45,14 @@ export function ProductsPage() {
       );
       break;
     }
+    case "prom": {
+      children = (
+        <RequestAccess url={API_URL.PROM_PRODUCTS.LIST} showMessage={true}>
+          <PromProducts />
+        </RequestAccess>
+      );
+      break;
+    }
     default: {
       throw new Error("Непредвиденная ошибка");
     }
@@ -63,6 +72,13 @@ export function ProductsPage() {
         onClick={changeView("multiple")}
       >
         Поиск
+      </Button>
+
+      <Button
+        type={viewType === "prom" ? "primary" : "default"}
+        onClick={changeView("prom")}
+      >
+        Товары з Prom
       </Button>
     </div>
   );

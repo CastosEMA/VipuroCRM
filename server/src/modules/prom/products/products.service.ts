@@ -15,9 +15,10 @@ export class PromProductsService {
     });
   }
 
-  public async getList(): Promise<PromProduct.TGetProductsListResponse> {
+  public async getList(token?: string): Promise<PromProduct.TGetProductsListResponse> {
     this.logger.debug('Load products from API');
-    const products = await this.productAPI.getList();
+    const api = token ? new PromAPI.Product({ token }) : this.productAPI;
+    const products = await api.getList();
 
     return products;
   }

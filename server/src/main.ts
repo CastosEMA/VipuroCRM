@@ -26,7 +26,7 @@ async function bootstrap() {
   app.use(json({ limit: '50mb' }));
 
   // START
-  await app.listen(configService.get('port'), () => {
+  await app.listen(configService.get('port'), '0.0.0.0', () => {
     const logger = new Logger('App');
     logger.verbose(`Running on port: ${configService.get('port')}`);
   });

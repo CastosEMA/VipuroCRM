@@ -7,6 +7,8 @@ import { PromClientsController } from './clients/clients.controller';
 import { PromClientsService } from './clients/clients.service';
 import { PromOrdersController } from './orders/orders.controller';
 import { PromOrdersService } from './orders/orders.service';
+import { PromMessagesController } from './messages/messages.controller';
+import { PromMessagesService } from './messages/messages.service';
 
 @Module({
   imports: [],
@@ -15,13 +17,16 @@ import { PromOrdersService } from './orders/orders.service';
     PromProductsController,
     PromClientsController,
     PromOrdersController,
+    PromMessagesController,
   ],
   providers: [
     PromService,
     PromProductsService,
     PromClientsService,
     PromOrdersService,
+    PromMessagesService,
   ],
-  exports: [PromProductsService, PromClientsService, PromOrdersService],
+  exports: [PromProductsService, PromClientsService, PromOrdersService, PromMessagesService],
 })
 export class PromModule {}
+
