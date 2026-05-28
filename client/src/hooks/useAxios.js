@@ -31,7 +31,14 @@ export function useAxios(url, config, initFetch = false) {
       }
 
       if (reqParams) {
-        reqConfig.params = reqParams;
+        // Support dynamic url override e.g. for PATCH /shops/:id
+        if (reqParams.urlOverride) {
+          reqConfig.url = reqParams.urlOverride;
+          const { urlOverride, ...restParams } = reqParams;
+          if (Object.keys(restParams).length > 0) reqConfig.params = restParams;
+        } else {
+          reqConfig.params = reqParams;
+        }
       }
 
       const { data } = await axios.request(reqConfig);

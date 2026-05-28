@@ -18,7 +18,7 @@ services:
       - api:api
     volumes:
       - ./client:/home/app/crm_web
-      - /client/node_modules
+      - /home/app/crm_web/node_modules
     tty: true
     restart: "always"
     command: npm start
@@ -42,7 +42,7 @@ services:
     volumes:
       - ./server:/home/app/crm_server
       - ./server/lib:/home/app/crm_server/lib
-      - /server/node_modules
+      - /home/app/crm_server/node_modules
     tty: true
     restart: "always"
     command: npm run start:dev

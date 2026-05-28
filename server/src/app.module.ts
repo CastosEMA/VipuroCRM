@@ -26,6 +26,7 @@ import { RozetkaModule } from './modules/rozetka/rozetka.module';
 import { NovaposhtaModule } from './modules/novaposhta/novaposhta.module';
 import { CompanyModule } from './modules/company/company.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { ShopModule } from './modules/shop/shop.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { AuthModule } from './modules/auth/auth.module';
     JobModule,         // global
     TranslateModule,   // global
     CompanyModule,     // global — multi-tenancy
+    ShopModule,
     AuthModule,
     TelegramModule,
     MicrotronModule,
