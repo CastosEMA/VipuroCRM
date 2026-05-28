@@ -42,6 +42,10 @@ export abstract class CommonSyncConsumer {
 
   protected async notifyAdmin(title: string, obj: Record<string, unknown>) {
     const admin = await this.userModel.getAdmin();
+    if (!admin) {
+      this.logger.warn('Cannot notify admin: no admin user found in database');
+      return;
+    }
     await this.notificationBotService.send({
       to: String(admin.telegramId),
       title: title,

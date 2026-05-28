@@ -44,7 +44,7 @@ import { AuthModule } from './modules/auth/auth.module';
           uri: configService.get('mongo.url'),
           retryAttempts: 3,
           retryDelay: 500,
-          replicaSet: 'rs0',
+          // replicaSet: 'rs0',
           connectionFactory: (connection) => {
             const { tenantPlugin } = require('./database/plugins/tenant.plugin');
             connection.plugin(tenantPlugin);

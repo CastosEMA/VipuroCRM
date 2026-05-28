@@ -33,6 +33,8 @@ services:
     environment:
       PORT: 4000
       NODE_ENV: development
+      MONGO_HOST: crm_database
+      REDIS_HOST: redis
     depends_on:
       - database-setup
     links:
@@ -82,7 +84,7 @@ services:
     image: redis:5.0.3-alpine
     container_name: crm_redis
     ports:
-      - "6379:6379"
+      - "6380:6379"
     tty: true
     restart: "always"
 
