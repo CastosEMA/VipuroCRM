@@ -47,7 +47,7 @@ export function PromMessages() {
         Promise.allSettled(
           rooms.map((r) =>
             axios.get(API_URL.PROM_MESSAGES.CHAT_HISTORY, {
-              params: { room_ident: r.ident, limit: 50 },
+              params: { room_ident: r.ident, limit: 50, shopId: r.shopId },
             })
           )
         ).then((results) => {
@@ -106,7 +106,7 @@ export function PromMessages() {
     setChatHistoryLoading(true);
     try {
       const { data } = await axios.get(API_URL.PROM_MESSAGES.CHAT_HISTORY, {
-        params: { room_ident: room.ident, limit: 100 },
+        params: { room_ident: room.ident, limit: 100, shopId: room.shopId },
       });
       const msgs = data?.data?.messages || data?.messages || [];
       // Prom API returns messages in chronological order (oldest first).
@@ -146,6 +146,7 @@ export function PromMessages() {
       await axios.post(API_URL.PROM_MESSAGES.CHAT_SEND, {
         room_ident: selectedRoom.ident,
         body: text,
+        shopId: selectedRoom.shopId,
       });
       // Append sent message locally immediately
       setChatHistory((prev) => [
@@ -223,6 +224,7 @@ export function PromMessages() {
                   <div className="pm-room-info">
                     <div className="pm-room-name">
                       {room.buyer_name || `Покупець #${room.buyer_client_id || "?"}`}
+                      {room.shopName && <span className="pm-room-shop-badge">{room.shopName}</span>}
                     </div>
                     <div className="pm-room-preview">{getRoomPreview(room)}</div>
                   </div>
@@ -256,7 +258,9 @@ export function PromMessages() {
                   <div className="pm-chat-header-name">
                     {selectedRoom.buyer_name || `Покупець #${selectedRoom.buyer_client_id}`}
                   </div>
-                  <div className="pm-chat-header-sub">Prom.ua</div>
+                  <div className="pm-chat-header-sub">
+                    Prom.ua {selectedRoom.shopName ? `(${selectedRoom.shopName})` : ''}
+                  </div>
                 </div>
               </div>
 

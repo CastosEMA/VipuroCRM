@@ -20,6 +20,12 @@ export class ShopService {
       .exec();
   }
 
+  async findActivePromShopsWithTokens(companyId: Types.ObjectId): Promise<ShopDocument[]> {
+    return this.shopModel
+      .find({ companyId, marketplace: 'PROM', isActive: true })
+      .exec();
+  }
+
   async findByIdAndCompany(
     shopId: string,
     companyId: Types.ObjectId,

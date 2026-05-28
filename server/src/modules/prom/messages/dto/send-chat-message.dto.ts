@@ -16,4 +16,8 @@ export class SendChatMessageDto {
   @IsOptional()
   @IsString()
   project?: string;
+
+  @IsOptional()
+  @IsString()
+  shopId?: string;
 }

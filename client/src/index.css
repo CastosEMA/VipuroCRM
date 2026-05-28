@@ -186,9 +186,17 @@ code {
 /* Premium Ant Design Overrides */
 .ant-btn { border-radius: 8px !important; transition: all 0.3s ease !important; }
 .ant-btn-primary { background: linear-gradient(135deg, var(--primary-color), var(--primary-hover)) !important; border: none !important; box-shadow: var(--shadow-sm), 0 4px 15px rgba(79, 70, 229, 0.4) !important; }
-.ant-btn-primary:hover { transform: translateY(-2px) !important; box-shadow: var(--shadow-md), 0 6px 20px rgba(79, 70, 229, 0.5) !important; }
-.ant-btn-default { background: rgba(255, 255, 255, 0.6) !important; backdrop-filter: blur(10px) !important; border: 1px solid var(--surface-border) !important; box-shadow: var(--shadow-sm) !important; }
+.ant-btn-primary:hover { transform: translateY(-2px) !important; box-shadow: var(--shadow-sm), 0 6px 20px rgba(79, 70, 229, 0.5) !important; }
+.ant-btn-default { background: rgba(255, 255, 255, 0.6) !important; border: 1px solid var(--surface-border) !important; box-shadow: var(--shadow-sm) !important; }
 .ant-btn-default:hover { background: rgba(255, 255, 255, 0.9) !important; border-color: var(--primary-color) !important; color: var(--primary-color) !important; transform: translateY(-2px) !important; }
-.ant-input, .ant-select-selector { border-radius: 8px !important; background: rgba(255, 255, 255, 0.5) !important; backdrop-filter: blur(10px) !important; border: 1px solid var(--surface-border) !important; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02) !important; transition: all 0.3s ease !important; }
-.ant-input:focus, .ant-input:hover, .ant-select-selector:hover, .ant-select-selector:focus { background: rgba(255, 255, 255, 0.9) !important; border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15) !important; }
-.ant-modal-content { background: rgba(255, 255, 255, 0.8) !important; backdrop-filter: blur(20px) !important; border-radius: 20px !important; border: 1px solid var(--surface-border) !important; box-shadow: var(--shadow-lg) !important; }
+.ant-input, .ant-select-selector { border-radius: 8px !important; background: rgba(255, 255, 255, 0.8) !important; border: 1px solid var(--surface-border) !important; box-shadow: inset 0 2px 4px rgba(0,0,0,0.02) !important; transition: all 0.3s ease !important; }
+.ant-input:focus, .ant-input:hover, .ant-select-selector:hover { background: rgba(255, 255, 255, 1) !important; border-color: var(--primary-color) !important; box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15) !important; }
+/* Modal — unified border-radius on all parts */
+.ant-modal-content { background: #ffffff !important; border-radius: 16px !important; border: 1px solid rgba(0,0,0,0.08) !important; box-shadow: 0 20px 60px rgba(0,0,0,0.15) !important; overflow: hidden !important; }
+.ant-modal-header { border-radius: 0 !important; background: #ffffff !important; border-bottom: 1px solid rgba(0,0,0,0.06) !important; padding: 20px 24px !important; }
+.ant-modal-footer { border-top: 1px solid rgba(0,0,0,0.06) !important; border-radius: 0 !important; background: #ffffff !important; padding: 16px 24px !important; }
+.ant-modal-title { font-weight: 600 !important; font-size: 16px !important; }
+.ant-modal-close { top: 4px !important; right: 4px !important; border-radius: 8px !important; background: transparent !important; }
+.ant-modal-close:hover { background: rgba(0,0,0,0.06) !important; }
+
+

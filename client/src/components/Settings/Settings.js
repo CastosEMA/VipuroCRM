@@ -39,12 +39,16 @@ function ShopModal({ visible, onClose, onSave, initial }) {
   const [form] = Form.useForm();
   const isEdit = !!initial;
 
+  const [marketplaceType, setMarketplaceType] = useState("PROM");
+
   useEffect(() => {
     if (visible) {
+      const type = initial ? initial.marketplace : "PROM";
+      setMarketplaceType(type);
       form.setFieldsValue(
         initial
-          ? { name: initial.name, marketplace: initial.marketplace, isActive: initial.isActive }
-          : { marketplace: "PROM", isActive: true }
+          ? { name: initial.name, marketplace: type, isActive: initial.isActive }
+          : { marketplace: type, isActive: true }
       );
     } else {
       form.resetFields();
@@ -58,15 +62,21 @@ function ShopModal({ visible, onClose, onSave, initial }) {
     });
   };
 
-  const marketplace = Form.useWatch("marketplace", form);
-  const isProm = marketplace === "PROM";
-  const isRozetka = marketplace === "ROZETKA";
-  const isOlx = marketplace === "OLX";
+  const onValuesChange = (changedValues) => {
+    if (changedValues.marketplace) {
+      setMarketplaceType(changedValues.marketplace);
+    }
+  };
+
+  const isProm = marketplaceType === "PROM";
+  const isRozetka = marketplaceType === "ROZETKA";
+  const isOlx = marketplaceType === "OLX";
 
   return (
     <Modal
       title={isEdit ? "Редагувати магазин" : "Додати магазин"}
       open={visible}
+      visible={visible}
       onOk={handleOk}
       onCancel={onClose}
       okText={isEdit ? "Зберегти" : "Додати"}
@@ -74,7 +84,12 @@ function ShopModal({ visible, onClose, onSave, initial }) {
       width={480}
       destroyOnClose
     >
-      <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
+      <Form 
+        form={form} 
+        layout="vertical" 
+        style={{ marginTop: 16 }}
+        onValuesChange={onValuesChange}
+      >
         <Form.Item label="Назва магазину" name="name" rules={[{ required: true, message: "Введіть назву" }]}>
           <Input placeholder='Наприклад: "Prom Головний"' />
         </Form.Item>

@@ -28,4 +28,8 @@ export class GetChatMessagesHistoryDto {
   @IsOptional()
   @IsString()
   project?: string;
+
+  @IsOptional()
+  @IsString()
+  shopId?: string;
 }

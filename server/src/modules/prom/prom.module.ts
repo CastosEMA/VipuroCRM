@@ -9,9 +9,10 @@ import { PromOrdersController } from './orders/orders.controller';
 import { PromOrdersService } from './orders/orders.service';
 import { PromMessagesController } from './messages/messages.controller';
 import { PromMessagesService } from './messages/messages.service';
+import { ShopModule } from '../shop/shop.module';
 
 @Module({
-  imports: [],
+  imports: [ShopModule],
   controllers: [
     PromController,
     PromProductsController,
