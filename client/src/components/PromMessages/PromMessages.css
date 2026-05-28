@@ -224,10 +224,75 @@
   font-weight: 700;
   color: #1a1d2e;
 }
-.pm-chat-header-ident {
-  font-size: 11px;
+.pm-chat-header-sub {
+  font-size: 12px;
   color: #aaa;
-  font-family: monospace;
+}
+
+/* Order card (context messages) */
+.pm-order-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid #eaedf3;
+  border-radius: 14px;
+  padding: 12px 16px;
+  align-self: flex-start;
+  max-width: 380px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+  position: relative;
+}
+.pm-order-card-img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.pm-order-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.pm-order-card-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: #7c5cbf;
+}
+.pm-order-card-title {
+  font-size: 13px;
+  color: #1a1d2e;
+  margin-top: 4px;
+}
+.pm-order-card-price {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1a1d2e;
+  margin-top: 4px;
+}
+.pm-order-card-link {
+  font-size: 12px;
+  color: #7c5cbf;
+  text-decoration: none;
+  margin-top: 8px;
+  display: inline-block;
+  border: 1px solid #7c5cbf;
+  padding: 6px 12px;
+  border-radius: 6px;
+  text-align: center;
+  transition: all 0.2s ease;
+}
+.pm-order-card-link:hover {
+  background: #7c5cbf;
+  color: #fff;
+}
+.pm-order-card-time {
+  position: absolute;
+  bottom: 8px;
+  right: 12px;
+  margin-top: 0;
 }
 
 /* Messages */

@@ -47,7 +47,7 @@ export function PromMessages() {
         Promise.allSettled(
           rooms.map((r) =>
             axios.get(API_URL.PROM_MESSAGES.CHAT_HISTORY, {
-              params: { room_ident: r.ident, limit: 1 },
+              params: { room_ident: r.ident, limit: 50 },
             })
           )
         ).then((results) => {
@@ -56,9 +56,24 @@ export function PromMessages() {
             results.forEach((res, i) => {
               if (res.status === "fulfilled" && res.value.data) {
                 const msgs = res.value.data?.data?.messages || res.value.data?.messages || [];
-                const firstMsg = msgs[0];
-                if (firstMsg?.user_name) {
-                  updated[i] = { ...updated[i], buyer_name: firstMsg.user_name };
+                // API returns oldest first, find first message from buyer
+                const buyerMsg = msgs.find((m) => m.is_sender === false);
+                const name = buyerMsg?.user_name || msgs[0]?.user_name;
+                
+                // Find latest actual text message
+                const textMsgs = msgs.filter(m => m.body && m.body.trim().length > 0);
+                const preview = textMsgs.length > 0 ? textMsgs[textMsgs.length - 1].body : null;
+
+                if (name || preview) {
+                  const targetIdent = rooms[i].ident;
+                  const idx = updated.findIndex((r) => r.ident === targetIdent);
+                  if (idx !== -1) {
+                    updated[idx] = { 
+                      ...updated[idx], 
+                      buyer_name: name || updated[idx].buyer_name,
+                      preview_text: preview || updated[idx].preview_text
+                    };
+                  }
                 }
               }
             });
@@ -91,10 +106,29 @@ export function PromMessages() {
     setChatHistoryLoading(true);
     try {
       const { data } = await axios.get(API_URL.PROM_MESSAGES.CHAT_HISTORY, {
-        params: { room_ident: room.ident, limit: 50 },
+        params: { room_ident: room.ident, limit: 100 },
       });
       const msgs = data?.data?.messages || data?.messages || [];
-      setChatHistory([...msgs].reverse());
+      // Prom API returns messages in chronological order (oldest first).
+      console.log("Chat history loaded:", msgs);
+      setChatHistory([...msgs]);
+
+      // If we don't have the buyer_name or preview in the room list yet, try to find it here
+      const textMsgs = msgs.filter(m => m.body && m.body.trim().length > 0);
+      const preview = textMsgs.length > 0 ? textMsgs[textMsgs.length - 1].body : null;
+      const buyerMsg = msgs.find((m) => m.is_sender === false);
+      const name = buyerMsg?.user_name || msgs[0]?.user_name;
+
+      if (name || preview) {
+        setSelectedRoom(prev => ({ ...prev, buyer_name: name || prev.buyer_name }));
+        setChatRooms((prevRooms) =>
+          prevRooms.map((r) => (r.ident === room.ident ? { 
+            ...r, 
+            buyer_name: name || r.buyer_name,
+            preview_text: preview || r.preview_text
+          } : r))
+        );
+      }
     } catch (err) {
       handleError(err);
     } finally {
@@ -123,6 +157,11 @@ export function PromMessages() {
           date_sent: new Date().toISOString(),
         },
       ]);
+      
+      // Update preview in room list
+      setChatRooms((prevRooms) =>
+        prevRooms.map((r) => (r.ident === selectedRoom.ident ? { ...r, preview_text: text } : r))
+      );
     } catch (err) {
       handleError(err);
       setChatInput(text); // restore on error
@@ -141,7 +180,7 @@ export function PromMessages() {
   };
 
   const getRoomPreview = (room) => {
-    return room.last_message?.body || room.ident || "—";
+    return room.preview_text || "Повідомлень немає";
   };
 
   // ==================== RENDER ====================
@@ -217,7 +256,7 @@ export function PromMessages() {
                   <div className="pm-chat-header-name">
                     {selectedRoom.buyer_name || `Покупець #${selectedRoom.buyer_client_id}`}
                   </div>
-                  <div className="pm-chat-header-ident">{selectedRoom.ident}</div>
+                  <div className="pm-chat-header-sub">Prom.ua</div>
                 </div>
               </div>
 
@@ -230,22 +269,62 @@ export function PromMessages() {
                 ) : chatHistory.length === 0 ? (
                   <div className="pm-no-msgs">Немає повідомлень</div>
                 ) : (
-                  chatHistory.map((msg, i) => (
-                    <div
-                      key={msg.id || i}
-                      className={`pm-bubble-row ${msg.is_sender ? "pm-bubble-row--right" : ""}`}
-                    >
-                      {!msg.is_sender && (
-                        <div className="pm-bubble-avatar">
-                          {(selectedRoom.buyer_name || "П")[0].toUpperCase()}
+                  chatHistory.map((msg, i) => {
+                    // Skip context messages that have no body and no image
+                    if (msg.type === "context" && !msg.body) {
+                      if (msg.context_item_id) {
+                        // Render as order card
+                        return (
+                          <div key={msg.id || i} className="pm-order-card">
+                            {msg.context_item_image_url && (
+                              <img
+                                src={msg.context_item_image_url}
+                                alt="Товар"
+                                className="pm-order-card-img"
+                              />
+                            )}
+                            <div className="pm-order-card-info">
+                              <div className="pm-order-card-label">📦 Замовлення #{msg.context_item_id}</div>
+                              {msg.context_item_title && (
+                                <div className="pm-order-card-title">{msg.context_item_title}</div>
+                              )}
+                              {msg.context_item_price && (
+                                <div className="pm-order-card-price">{msg.context_item_price} ₴</div>
+                              )}
+                              {msg.context_item_url && (
+                                <a href={msg.context_item_url} target="_blank" rel="noopener noreferrer" className="pm-order-card-link">
+                                  Перейти до товару
+                                </a>
+                              )}
+                            </div>
+                            <div className="pm-bubble-time pm-order-card-time">{formatDate(msg.date_sent || msg.date_created)}</div>
+                          </div>
+                        );
+                      }
+                      // context message with no useful data — skip
+                      return null;
+                    }
+
+                    // Skip messages with no body at all
+                    if (!msg.body) return null;
+
+                    return (
+                      <div
+                        key={msg.id || i}
+                        className={`pm-bubble-row ${msg.is_sender ? "pm-bubble-row--right" : ""}`}
+                      >
+                        {!msg.is_sender && (
+                          <div className="pm-bubble-avatar">
+                            {(selectedRoom.buyer_name || "П")[0].toUpperCase()}
+                          </div>
+                        )}
+                        <div className={`pm-bubble ${msg.is_sender ? "pm-bubble--mine" : "pm-bubble--theirs"}`}>
+                          <div className="pm-bubble-body">{msg.body}</div>
+                          <div className="pm-bubble-time">{formatDate(msg.date_sent)}</div>
                         </div>
-                      )}
-                      <div className={`pm-bubble ${msg.is_sender ? "pm-bubble--mine" : "pm-bubble--theirs"}`}>
-                        <div className="pm-bubble-body">{msg.body}</div>
-                        <div className="pm-bubble-time">{formatDate(msg.date_sent)}</div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
                 <div ref={chatEndRef} />
               </div>
