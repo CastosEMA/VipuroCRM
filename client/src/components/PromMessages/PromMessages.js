@@ -40,6 +40,32 @@ export function PromMessages() {
       const { data } = await axios.get(API_URL.PROM_MESSAGES.CHAT_ROOMS);
       const rooms = data?.data?.rooms || data?.rooms || [];
       setChatRooms(rooms);
+
+      // Background fetch: Prom API /chat/rooms doesn't return buyer names.
+      // We must fetch the latest message for each room to extract user_name.
+      if (rooms.length > 0) {
+        Promise.allSettled(
+          rooms.map((r) =>
+            axios.get(API_URL.PROM_MESSAGES.CHAT_HISTORY, {
+              params: { room_ident: r.ident, limit: 1 },
+            })
+          )
+        ).then((results) => {
+          setChatRooms((prevRooms) => {
+            const updated = [...prevRooms];
+            results.forEach((res, i) => {
+              if (res.status === "fulfilled" && res.value.data) {
+                const msgs = res.value.data?.data?.messages || res.value.data?.messages || [];
+                const firstMsg = msgs[0];
+                if (firstMsg?.user_name) {
+                  updated[i] = { ...updated[i], buyer_name: firstMsg.user_name };
+                }
+              }
+            });
+            return updated;
+          });
+        });
+      }
     } catch (err) {
       handleError(err);
     } finally {
