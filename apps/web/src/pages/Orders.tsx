@@ -1,0 +1,118 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import clsx from 'clsx';
+import { Search, ShoppingBag } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { Empty, Loading, MarketplaceBadge, PageHeader, Pagination, StatusBadge } from '../components/ui';
+import { api } from '../lib/api';
+import { PAYMENT_LABEL, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone } from '../lib/format';
+import type { OrderRow, OrderStatus, Page, Shop } from '../lib/types';
+
+const STATUSES: OrderStatus[] = ['NEW', 'CONFIRMED', 'PAID', 'SHIPPED', 'DELIVERED', 'COMPLETED', 'CANCELED', 'RETURNED'];
+
+export function OrdersPage() {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const status = (params.get('status')?.split(',').filter(Boolean) ?? []) as OrderStatus[];
+  const shopId = params.get('shopId') ?? '';
+  const page = Number(params.get('page') ?? 1);
+  const [q, setQ] = useState(params.get('q') ?? '');
+
+  const update = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) (v ? next.set(k, v) : next.delete(k));
+    if (!('page' in patch)) next.delete('page');
+    setParams(next, { replace: true });
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => q !== (params.get('q') ?? '') && update({ q: q || null }), 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+
+  const shops = useQuery({ queryKey: ['shops'], queryFn: () => api<Shop[]>('/shops') });
+  const orders = useQuery({
+    queryKey: ['orders', status, shopId, params.get('q'), page],
+    queryFn: () => api<Page<OrderRow>>('/orders', { query: { status, shopId: shopId || undefined, q: params.get('q'), page, pageSize: 50 } }),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+  });
+
+  const toggle = (s: OrderStatus) => update({ status: (status.includes(s) ? status.filter((x) => x !== s) : [...status, s]).join(',') || null });
+
+  return (
+    <>
+      <PageHeader title="Замовлення" subtitle={orders.data ? `${orders.data.total} замовлень` : undefined} />
+      <div className="card">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
+          <div className="relative w-72">
+            <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-slate-400" />
+            <input className="input pl-8" placeholder="Номер, ім'я, телефон, ТТН…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <select className="input w-52" value={shopId} onChange={(e) => update({ shopId: e.target.value || null })} aria-label="Магазин">
+            <option value="">Усі магазини</option>
+            {shops.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <div className="flex flex-wrap gap-1">
+            {STATUSES.map((s) => (
+              <button
+                key={s}
+                onClick={() => toggle(s)}
+                className={clsx('rounded-full border px-2.5 py-1 text-xs font-medium', status.includes(s) ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50')}
+              >
+                {STATUS_LABEL[s]}
+              </button>
+            ))}
+            {status.length > 0 && <button className="btn-ghost px-2 py-1 text-xs" onClick={() => update({ status: null })}>Скинути</button>}
+          </div>
+        </div>
+        {orders.isPending ? (
+          <Loading />
+        ) : !orders.data?.items.length ? (
+          <Empty icon={<ShoppingBag className="size-8" />} title="Замовлень не знайдено" hint="Змініть фільтри або підключіть магазин у розділі «Магазини»." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-slate-50/60">
+                <tr>
+                  <th className="th">Замовлення</th>
+                  <th className="th">Магазин</th>
+                  <th className="th">Покупець</th>
+                  <th className="th">Статус</th>
+                  <th className="th">Оплата</th>
+                  <th className="th text-right">Сума</th>
+                </tr>
+              </thead>
+              <tbody className={clsx(orders.isFetching && 'opacity-70')}>
+                {orders.data.items.map((o) => (
+                  <tr key={o.id} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50" onClick={() => navigate(`/orders/${o.id}`)}>
+                    <td className="td">
+                      <div className="font-medium">{o.number}</div>
+                      <div className="text-xs text-slate-500">{fmtDate(o.placedAt)}</div>
+                    </td>
+                    <td className="td"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /></td>
+                    <td className="td">
+                      <div>{o.customerName}</div>
+                      <div className="text-xs text-slate-500">{fmtPhone(o.customerPhone)}</div>
+                    </td>
+                    <td className="td">
+                      <StatusBadge status={o.status} />
+                      {o.trackingNumber && <div className="mt-0.5 text-xs text-slate-500">ТТН {o.trackingNumber}</div>}
+                    </td>
+                    <td className="td text-xs text-slate-600">{PAYMENT_LABEL[o.paymentStatus]}</td>
+                    <td className="td text-right">
+                      <div className="font-medium tabular">{fmtMoney(o.total)}</div>
+                      <div className="text-xs text-slate-500">{o._count.items} поз.</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {orders.data && <Pagination page={page} pageSize={orders.data.pageSize} total={orders.data.total} onPage={(p) => update({ page: String(p) })} />}
+      </div>
+    </>
+  );
+}

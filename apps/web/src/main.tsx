@@ -1,0 +1,74 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { Layout } from './components/Layout';
+import { Loading, ToastProvider } from './components/ui';
+import './index.css';
+import { ApiError } from './lib/api';
+import { AuthProvider, useAuth } from './lib/auth';
+import { AuditPage } from './pages/Audit';
+import { AuthPage } from './pages/Auth';
+import { CustomerPage, CustomersPage } from './pages/Customers';
+import { DashboardPage } from './pages/Dashboard';
+import { InboxPage } from './pages/Inbox';
+import { OrderPage } from './pages/Order';
+import { OrdersPage } from './pages/Orders';
+import { ProductsPage } from './pages/Products';
+import { ShopsPage } from './pages/Shops';
+import { TeamPage } from './pages/Team';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
+      refetchOnWindowFocus: true,
+    },
+  },
+});
+
+function Protected({ children }: { children: ReactNode }) {
+  const { status } = useAuth();
+  if (status === 'loading') return <Loading />;
+  if (status === 'anonymous') return <Navigate to="/login" replace />;
+  return children;
+}
+
+function PublicOnly({ children }: { children: ReactNode }) {
+  const { status } = useAuth();
+  if (status === 'loading') return <Loading />;
+  if (status === 'authenticated') return <Navigate to="/" replace />;
+  return children;
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<PublicOnly><AuthPage mode="login" /></PublicOnly>} />
+              <Route path="/register" element={<PublicOnly><AuthPage mode="register" /></PublicOnly>} />
+              <Route element={<Protected><Layout /></Protected>}>
+                <Route index element={<DashboardPage />} />
+                <Route path="orders" element={<OrdersPage />} />
+                <Route path="orders/:id" element={<OrderPage />} />
+                <Route path="inbox" element={<InboxPage />} />
+                <Route path="inbox/:id" element={<InboxPage />} />
+                <Route path="customers" element={<CustomersPage />} />
+                <Route path="customers/:id" element={<CustomerPage />} />
+                <Route path="products" element={<ProductsPage />} />
+                <Route path="shops" element={<ShopsPage />} />
+                <Route path="team" element={<TeamPage />} />
+                <Route path="audit" element={<AuditPage />} />
+              </Route>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
+    </QueryClientProvider>
+  </StrictMode>,
+);

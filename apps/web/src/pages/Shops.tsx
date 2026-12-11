@@ -1,0 +1,194 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import clsx from 'clsx';
+import { CheckCircle2, KeyRound, Pause, Play, Plus, RefreshCw, Store, Trash2, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
+import { api, errorMessage } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { MARKETPLACE_LABEL, fmtRelative, hasRole } from '../lib/format';
+import type { Marketplace, MarketplaceInfo, Shop, SyncRun } from '../lib/types';
+
+const KIND_LABEL: Record<SyncRun['kind'], string> = { ORDERS: 'Замовлення', CONVERSATIONS: 'Чати', LISTINGS: 'Товари' };
+
+export function ShopsPage() {
+  const { role } = useAuth();
+  const shops = useQuery({ queryKey: ['shops'], queryFn: () => api<Shop[]>('/shops'), refetchInterval: 15_000 });
+  const [connecting, setConnecting] = useState(false);
+  const isAdmin = hasRole(role, 'ADMIN');
+
+  return (
+    <>
+      <PageHeader
+        title="Магазини"
+        subtitle="Підключайте скільки завгодно магазинів, у тому числі кілька на одному маркетплейсі"
+        actions={isAdmin && <button className="btn-primary" onClick={() => setConnecting(true)}><Plus className="size-4" /> Підключити магазин</button>}
+      />
+      {shops.isPending ? (
+        <Loading />
+      ) : !shops.data?.length ? (
+        <div className="card">
+          <Empty icon={<Store className="size-10" />} title="Жодного магазину ще не підключено" hint="Підключіть Prom.ua за API-токеном: замовлення, чати й товари почнуть синхронізуватися за хвилину." action={isAdmin && <button className="btn-primary" onClick={() => setConnecting(true)}>Підключити магазин</button>} />
+        </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {shops.data.map((s) => <ShopCard key={s.id} shop={s} />)}
+        </div>
+      )}
+      <ConnectShop open={connecting} onClose={() => setConnecting(false)} />
+    </>
+  );
+}
+
+function ShopCard({ shop }: { shop: Shop }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { role } = useAuth();
+  const [tokenOpen, setTokenOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['shops'] });
+
+  const sync = useMutation({ mutationFn: () => api(`/shops/${shop.id}/sync`, { method: 'POST', body: {} }), onSuccess: () => { toast('Синхронізацію запущено'); setTimeout(refresh, 3000); }, onError: (e) => toast(errorMessage(e), 'error') });
+  const toggle = useMutation({ mutationFn: () => api(`/shops/${shop.id}`, { method: 'PATCH', body: { syncEnabled: !shop.syncEnabled } }), onSuccess: refresh, onError: (e) => toast(errorMessage(e), 'error') });
+  const test = useMutation({
+    mutationFn: () => api<{ ok: boolean; error?: string }>(`/shops/${shop.id}/test`, { method: 'POST' }),
+    onSuccess: (r) => { toast(r.ok ? 'З’єднання працює' : `Помилка: ${r.error}`, r.ok ? 'ok' : 'error'); refresh(); },
+  });
+
+  const health =
+    shop.status === 'AUTH_ERROR'
+      ? { tone: 'bg-red-50 text-red-700 ring-red-200', text: 'Токен недійсний' }
+      : !shop.syncEnabled
+        ? { tone: 'bg-slate-100 text-slate-600 ring-slate-200', text: 'Синхронізацію вимкнено' }
+        : shop.lastError
+          ? { tone: 'bg-amber-50 text-amber-800 ring-amber-200', text: 'Є помилки' }
+          : { tone: 'bg-emerald-50 text-emerald-700 ring-emerald-200', text: 'Працює' };
+
+  return (
+    <div className="card">
+      <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="font-semibold">{shop.name}</div>
+            <MarketplaceBadge marketplace={shop.marketplace} />
+          </div>
+          <div className="mt-1 text-xs text-slate-500">
+            {shop._count?.orders ?? 0} замовлень · {shop._count?.conversations ?? 0} чатів · {shop._count?.listings ?? 0} товарів
+          </div>
+        </div>
+        <Badge className={health.tone}>{health.text}</Badge>
+      </div>
+      {shop.lastError && <div className="border-b border-slate-100 bg-red-50/50 px-4 py-2 text-xs break-words text-red-700">{shop.lastError}</div>}
+      <div className="grid grid-cols-3 divide-x divide-slate-100 border-b border-slate-100">
+        {(['ORDERS', 'CONVERSATIONS', 'LISTINGS'] as const).map((k) => {
+          const run = shop.lastRuns?.find((r) => r.kind === k);
+          return (
+            <div key={k} className="px-4 py-3">
+              <div className="text-xs text-slate-500">{KIND_LABEL[k]}</div>
+              {run ? (
+                <div className="mt-0.5 flex items-center gap-1 text-sm">
+                  {run.status === 'SUCCEEDED' ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : run.status === 'FAILED' ? <XCircle className="size-3.5 text-red-600" /> : <RefreshCw className="size-3.5 animate-spin text-slate-400" />}
+                  <span>{fmtRelative(run.finishedAt ?? run.startedAt)}</span>
+                  {run.created + run.updated > 0 && <span className="text-xs text-slate-500">+{run.created}/{run.updated}</span>}
+                </div>
+              ) : (
+                <div className="mt-0.5 text-sm text-slate-400">ще не було</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-2 p-3">
+        {hasRole(role, 'MANAGER') && <button className="btn-secondary" disabled={sync.isPending} onClick={() => sync.mutate()}><RefreshCw className="size-3.5" /> Синхронізувати</button>}
+        {hasRole(role, 'ADMIN') && (
+          <>
+            <button className="btn-secondary" onClick={() => test.mutate()} disabled={test.isPending}>Перевірити</button>
+            <button className="btn-secondary" onClick={() => setTokenOpen(true)}><KeyRound className="size-3.5" /> Токен</button>
+            <button className="btn-secondary" onClick={() => toggle.mutate()}>{shop.syncEnabled ? <><Pause className="size-3.5" /> Пауза</> : <><Play className="size-3.5" /> Увімкнути</>}</button>
+          </>
+        )}
+        {hasRole(role, 'OWNER') && <button className="btn-ghost ml-auto text-red-600" onClick={() => setDeleteOpen(true)} aria-label="Видалити"><Trash2 className="size-4" /></button>}
+      </div>
+      <TokenDialog shop={shop} open={tokenOpen} onClose={() => setTokenOpen(false)} />
+      <DeleteDialog shop={shop} open={deleteOpen} onClose={() => setDeleteOpen(false)} />
+    </div>
+  );
+}
+
+function ConnectShop({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const marketplaces = useQuery({ queryKey: ['marketplaces'], queryFn: () => api<MarketplaceInfo[]>('/marketplaces'), staleTime: Infinity });
+  const [marketplace, setMarketplace] = useState<Marketplace>('PROM');
+  const [name, setName] = useState('');
+  const [token, setToken] = useState('');
+  const m = useMutation({
+    mutationFn: () => api('/shops', { method: 'POST', body: { marketplace, name, credentials: { apiToken: token.trim() } } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['shops'] });
+      toast('Магазин підключено, перша синхронізація вже йде');
+      setName('');
+      setToken('');
+      onClose();
+    },
+  });
+  const selected = marketplaces.data?.find((x) => x.marketplace === marketplace);
+  return (
+    <Modal open={open} onClose={onClose} title="Підключити магазин" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={!selected?.available || !name || token.length < 20 || m.isPending} onClick={() => m.mutate()}>{m.isPending ? 'Перевіряємо токен…' : 'Підключити'}</button></>}>
+      <div className="space-y-4">
+        <div className="grid grid-cols-3 gap-2">
+          {marketplaces.data?.map((mp) => (
+            <button
+              key={mp.marketplace}
+              disabled={!mp.available}
+              onClick={() => setMarketplace(mp.marketplace)}
+              className={clsx('rounded-lg border p-3 text-left text-sm', marketplace === mp.marketplace ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200', !mp.available && 'cursor-not-allowed opacity-50')}
+            >
+              <div className="font-medium">{MARKETPLACE_LABEL[mp.marketplace]}</div>
+              <div className="text-xs text-slate-500">{mp.available ? 'Доступно' : 'Незабаром'}</div>
+            </button>
+          ))}
+        </div>
+        <Field label="Назва магазину в CRM" hint="Щоб розрізняти кілька магазинів на одному маркетплейсі">
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Напр. «Prom: аксесуари»" />
+        </Field>
+        <Field label="API-токен Prom.ua" hint="Кабінет Prom → Налаштування → Управління API-токенами. Потрібні права на замовлення, повідомлення та товари. Токен зберігається зашифрованим.">
+          <input className="input font-mono" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
+        </Field>
+        <ErrorNote error={m.error} />
+      </div>
+    </Modal>
+  );
+}
+
+function TokenDialog({ shop, open, onClose }: { shop: Shop; open: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [token, setToken] = useState('');
+  const m = useMutation({
+    mutationFn: () => api(`/shops/${shop.id}`, { method: 'PATCH', body: { credentials: { apiToken: token.trim() } } }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['shops'] }); toast('Токен оновлено'); setToken(''); onClose(); },
+  });
+  return (
+    <Modal open={open} onClose={onClose} title={`Новий токен: ${shop.name}`} footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={token.length < 20 || m.isPending} onClick={() => m.mutate()}>Зберегти</button></>}>
+      <Field label="API-токен" hint="Поточний токен ніколи не показується. Новий буде перевірено перед збереженням.">
+        <input className="input font-mono" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
+      </Field>
+      <div className="mt-3"><ErrorNote error={m.error} /></div>
+    </Modal>
+  );
+}
+
+function DeleteDialog({ shop, open, onClose }: { shop: Shop; open: boolean; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [confirm, setConfirm] = useState('');
+  const m = useMutation({ mutationFn: () => api(`/shops/${shop.id}`, { method: 'DELETE' }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['shops'] }); onClose(); } });
+  return (
+    <Modal open={open} onClose={onClose} title="Видалити магазин" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-danger" disabled={confirm !== shop.name || m.isPending} onClick={() => m.mutate()}>Видалити назавжди</button></>}>
+      <p className="mb-3 text-sm text-slate-600">
+        Буде видалено магазин і <b>усі його замовлення ({shop._count?.orders ?? 0}), чати та товари</b> з CRM. Відновити не можна. У самому маркетплейсі нічого не зміниться.
+      </p>
+      <Field label={`Введіть «${shop.name}» для підтвердження`}><input className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+      <div className="mt-3"><ErrorNote error={m.error} /></div>
+    </Modal>
+  );
+}

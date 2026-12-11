@@ -1,0 +1,108 @@
+/**
+ * Demo organization for local development: `pnpm demo` (API must NOT need to be running).
+ * Pushes realistic Prom payloads through the real ingest pipeline (mapping, customers, stock).
+ * Login: demo@vipuro.local / demo-password-123
+ */
+import '../src/config/load-env.js';
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from '../src/app.module.js';
+import { AuthService } from '../src/auth/auth.service.js';
+import { validateEnv } from '../src/config/env.js';
+import { CryptoService } from '../src/crypto/crypto.service.js';
+import { PrismaService } from '../src/database/prisma.service.js';
+import { mapPromOrder, mapPromRoom } from '../src/marketplaces/prom/prom.mapper.js';
+import type { PromChatMessage, PromOrder } from '../src/marketplaces/prom/prom.types.js';
+import { ConversationIngestService } from '../src/sync/conversation-ingest.service.js';
+import { OrderIngestService } from '../src/sync/order-ingest.service.js';
+
+const EMAIL = 'demo@vipuro.local';
+const env = validateEnv({ ...process.env, SYNC_WORKERS_ENABLED: 'false', QUEUE_DRIVER: 'inline' });
+const app = await NestFactory.createApplicationContext(AppModule.forRoot(env), { logger: ['error', 'warn'] });
+const prisma = app.get(PrismaService);
+const crypto = app.get(CryptoService);
+
+const old = await prisma.user.findUnique({ where: { email: EMAIL }, include: { memberships: true } });
+if (old) {
+  for (const m of old.memberships) await prisma.organization.delete({ where: { id: m.organizationId } });
+  await prisma.user.delete({ where: { id: old.id } });
+}
+
+const user = await prisma.user.create({ data: { email: EMAIL, name: 'Юрій', passwordHash: await AuthService.hashPassword('demo-password-123') } });
+const org = await prisma.organization.create({ data: { name: 'Vipuro Store', slug: `vipuro-demo-${Date.now()}` } });
+await prisma.membership.create({ data: { userId: user.id, organizationId: org.id, role: 'OWNER' } });
+
+const mkShop = (name: string) =>
+  prisma.shop.create({
+    data: { organizationId: org.id, marketplace: 'PROM', name, syncEnabled: false, credentialsEncrypted: crypto.encryptJson({ apiToken: 'demo-token-not-real-0000000' }) },
+  });
+const shops = [await mkShop('Prom: Аксесуари'), await mkShop('Prom: Електроніка')];
+
+const catalog = [
+  { sku: 'CASE-IP15-BLK', name: 'Чохол iPhone 15 чорний', price: 39900, cost: 12000, stock: 80 },
+  { sku: 'GLASS-IP15', name: 'Захисне скло iPhone 15', price: 24900, cost: 6000, stock: 60 },
+  { sku: 'CHG-65W-GAN', name: 'Зарядка GaN 65W', price: 119900, cost: 72000, stock: 40 },
+  { sku: 'CBL-USBC-2M', name: 'Кабель USB-C 2 м', price: 29900, cost: 9000, stock: 50 },
+  { sku: 'PB-20K', name: 'Павербанк 20000 mAh', price: 149900, cost: 98000, stock: 25 },
+];
+for (const p of catalog) {
+  const product = await prisma.product.create({ data: { organizationId: org.id, sku: p.sku, name: p.name, price: p.price, cost: p.cost, stockOnHand: p.stock } });
+  if (p.stock) await prisma.stockMovement.create({ data: { organizationId: org.id, productId: product.id, reason: 'RECEIPT', deltaOnHand: p.stock, note: 'Демо' } });
+}
+
+const people = [
+  ['Петренко', 'Іван', '+380671234567'],
+  ['Коваленко', 'Олена', '0501112233'],
+  ['Шевчук', 'Андрій', '+380931234321'],
+  ['Бондар', 'Марія', '0977654321'],
+  ['Мельник', 'Тарас', '+380661010101'],
+  ['Ткаченко', 'Ірина', '0632223344'],
+] as const;
+const statuses = ['pending', 'pending', 'received', 'received', 'paid', 'delivered', 'delivered', 'delivered', 'canceled'];
+const ingest = app.get(OrderIngestService);
+let id = 31_000_000;
+for (let d = 29; d >= 0; d--) {
+  const perDay = 1 + ((d * 7) % 4);
+  for (let k = 0; k < perDay; k++) {
+    id++;
+    const shop = shops[id % 2]!;
+    const [last, first, phone] = people[id % people.length]!;
+    const lines = [catalog[id % catalog.length]!, ...(id % 3 === 0 ? [catalog[(id + 2) % catalog.length]!] : [])];
+    const products = lines.map((p, i) => ({
+      id: 900 + catalog.indexOf(p), external_id: p.sku, image: null, quantity: 1 + ((id + i) % 2), price: (p.price / 100).toFixed(2),
+      url: null, name: p.name, total_price: ((p.price * (1 + ((id + i) % 2))) / 100).toFixed(2), measure_unit: 'шт.', sku: p.sku,
+    }));
+    const total = products.reduce((s, p) => s + Number(p.total_price), 0);
+    const status = d < 2 ? 'pending' : statuses[id % statuses.length]!;
+    const placed = new Date(Date.now() - d * 86_400_000 - k * 3_600_000);
+    const order: PromOrder = {
+      id, date_created: placed.toISOString(), client_first_name: first, client_second_name: null, client_last_name: last, client_id: id % 50,
+      client_notes: id % 5 === 0 ? 'Передзвоніть перед відправкою' : null, products, phone, email: null, price: total.toFixed(2),
+      delivery_option: { id: 1, name: 'Нова Пошта' }, delivery_provider_data: { provider: 'nova_poshta', type: 'W2W', sender_warehouse_id: null, recipient_warehouse_id: '12', declaration_number: status === 'delivered' ? `2045${id}` : '' },
+      delivery_address: 'Київ, Відділення №12', delivery_cost: 0, payment_option: { id: 1, name: id % 2 ? 'Пром-оплата' : 'Накладений платіж' },
+      payment_data: { type: 'evopay', status: status === 'paid' || status === 'delivered' ? 'paid' : 'unpaid', status_modified: placed.toISOString() },
+      status, cpa_commission: { amount: (total * 0.05).toFixed(2), is_refunded: false },
+    };
+    await ingest.ingest({ id: shop.id, organizationId: org.id }, mapPromOrder(order));
+  }
+}
+
+const chats = app.get(ConversationIngestService);
+const msg = (n: number, body: string, mine: boolean, minutesAgo: number, name: string, phone: string | null): PromChatMessage => ({
+  id: n, room_id: '1', room_ident: '', body, date_sent: new Date(Date.now() - minutesAgo * 60_000).toISOString(), type: 'message', status: mine ? 'read' : 'new',
+  context_item_id: null, context_item_image_url: null, context_item_type: null, attachments: null, user_name: mine ? 'Vipuro Store' : name, user_ident: mine ? 'shop' : `u-${name}`,
+  user_phone: mine ? null : phone, buyer_client_id: 1, is_sender: mine,
+});
+const rooms: [string, string, string | null, [string, boolean, number][]][] = [
+  ['Олена', 'room-a', '0501112233', [['Добрий день! Скло на iPhone 15 є в наявності?', false, 50], ['Вітаю! Так, є 3 шт.', true, 45], ['Супер, а відправите сьогодні?', false, 4]]],
+  ['Андрій', 'room-b', null, [['Яка гарантія на зарядку 65W?', false, 120]]],
+  ['Марія', 'room-c', '0977654321', [['Дякую, все отримала!', false, 1500], ['Раді допомогти 🙌', true, 1490]]],
+];
+let n = 1;
+for (const [name, ident, phone, list] of rooms) {
+  const messages = list.map(([body, mine, ago]) => ({ ...msg(n++, body, mine, ago, name, phone), room_ident: ident }));
+  await chats.ingest({ id: shops[0]!.id, organizationId: org.id }, mapPromRoom({ id: n, ident, date_sent: messages.at(-1)!.date_sent, status: 'active', last_message_id: n, buyer_client_id: 1 }, messages));
+}
+
+console.log(`Demo ready: ${EMAIL} / demo-password-123 (${id - 31_000_000} orders)`);
+await app.close();

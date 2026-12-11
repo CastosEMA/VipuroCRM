@@ -1,0 +1,77 @@
+import type { Marketplace, OrderStatus, PaymentStatus, Role } from './types';
+
+const money = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH', maximumFractionDigits: 2 });
+const moneyShort = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH', maximumFractionDigits: 0 });
+
+export const fmtMoney = (minor: number, short = false) => (short ? moneyShort : money).format(minor / 100);
+
+export const fmtDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+
+export const fmtDay = (iso: string) => new Date(iso).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
+
+export function fmtRelative(iso: string | null | undefined) {
+  if (!iso) return '';
+  const diff = Date.now() - new Date(iso).getTime();
+  const min = Math.round(diff / 60_000);
+  if (min < 1) return 'щойно';
+  if (min < 60) return `${min} хв`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} год`;
+  const d = new Date(iso);
+  return d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
+}
+
+export function fmtPhone(digits: string | null | undefined) {
+  if (!digits) return '—';
+  let d = digits.replace(/\D/g, '');
+  if (d.length === 10 && d.startsWith('0')) d = `38${d}`;
+  if (d.length === 12 && d.startsWith('380')) return `+38 (${d.slice(2, 5)}) ${d.slice(5, 8)}-${d.slice(8, 10)}-${d.slice(10)}`;
+  return digits;
+}
+
+export const STATUS_LABEL: Record<OrderStatus, string> = {
+  NEW: 'Нове',
+  CONFIRMED: 'Підтверджене',
+  PAID: 'Оплачене',
+  SHIPPED: 'Відправлене',
+  DELIVERED: 'Доставлене',
+  COMPLETED: 'Виконане',
+  CANCELED: 'Скасоване',
+  RETURNED: 'Повернення',
+};
+
+export const STATUS_ACTION: Record<OrderStatus, string> = {
+  NEW: 'Нове',
+  CONFIRMED: 'Підтвердити',
+  PAID: 'Оплачено',
+  SHIPPED: 'Відправити',
+  DELIVERED: 'Доставлено',
+  COMPLETED: 'Виконано',
+  CANCELED: 'Скасувати',
+  RETURNED: 'Повернення',
+};
+
+export const STATUS_TONE: Record<OrderStatus, string> = {
+  NEW: 'bg-blue-50 text-blue-700 ring-blue-200',
+  CONFIRMED: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
+  PAID: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  SHIPPED: 'bg-amber-50 text-amber-800 ring-amber-200',
+  DELIVERED: 'bg-teal-50 text-teal-700 ring-teal-200',
+  COMPLETED: 'bg-green-50 text-green-700 ring-green-200',
+  CANCELED: 'bg-slate-100 text-slate-600 ring-slate-200',
+  RETURNED: 'bg-rose-50 text-rose-700 ring-rose-200',
+};
+
+export const PAYMENT_LABEL: Record<PaymentStatus, string> = { UNPAID: 'Не оплачено', PAID: 'Оплачено', REFUNDED: 'Повернено', PAID_OUT: 'Виплачено' };
+
+export const MARKETPLACE_LABEL: Record<Marketplace, string> = { PROM: 'Prom.ua', ROZETKA: 'Rozetka', OLX: 'OLX' };
+export const MARKETPLACE_TONE: Record<Marketplace, string> = {
+  PROM: 'bg-violet-50 text-violet-700 ring-violet-200',
+  ROZETKA: 'bg-green-50 text-green-700 ring-green-200',
+  OLX: 'bg-cyan-50 text-cyan-800 ring-cyan-200',
+};
+
+export const ROLE_LABEL: Record<Role, string> = { OWNER: 'Власник', ADMIN: 'Адміністратор', MANAGER: 'Менеджер', OPERATOR: 'Оператор' };
+const RANK: Record<Role, number> = { OWNER: 4, ADMIN: 3, MANAGER: 2, OPERATOR: 1 };
+export const hasRole = (actual: Role | null | undefined, required: Role) => Boolean(actual) && RANK[actual!] >= RANK[required];
