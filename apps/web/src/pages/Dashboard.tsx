@@ -1,0 +1,135 @@
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, Store } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { RevenueChart } from '../components/RevenueChart';
+import { Empty, Loading, MarketplaceBadge, PageHeader, StatusBadge } from '../components/ui';
+import { api } from '../lib/api';
+import { fmtMoney } from '../lib/format';
+import type { Marketplace, OrderStatus } from '../lib/types';
+
+interface Summary {
+  periodDays: number;
+  orders: number;
+  revenue: number;
+  commission: number;
+  averageOrderValue: number;
+  openOrders: number;
+  unreadConversations: number;
+  lowStockProducts: number;
+  byStatus: Partial<Record<OrderStatus, number>>;
+  byShop: { shop: { id: string; name: string; marketplace: Marketplace } | null; orders: number; revenue: number }[];
+  daily: { day: string; orders: number; revenue: number }[];
+  shopsWithErrors: { id: string; name: string; marketplace: Marketplace; status: string; lastError: string | null }[];
+}
+
+const PERIODS = [7, 30, 90];
+
+export function DashboardPage() {
+  const [days, setDays] = useState(30);
+  const { data, isPending } = useQuery({ queryKey: ['dashboard', days], queryFn: () => api<Summary>('/dashboard', { query: { days } }), refetchInterval: 60_000 });
+
+  return (
+    <>
+      <PageHeader
+        title="Огляд"
+        actions={
+          <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+            {PERIODS.map((p) => (
+              <button key={p} onClick={() => setDays(p)} className={`rounded-md px-3 py-1 text-sm ${p === days ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+                {p} днів
+              </button>
+            ))}
+          </div>
+        }
+      />
+      {isPending || !data ? (
+        <Loading />
+      ) : (
+        <div className="space-y-5">
+          {data.shopsWithErrors.length > 0 && (
+            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <div>
+                <b>Проблеми з синхронізацією:</b>{' '}
+                {data.shopsWithErrors.map((s) => s.name).join(', ')}.{' '}
+                <Link to="/shops" className="font-medium underline">Перевірити магазини</Link>
+              </div>
+            </div>
+          )}
+
+          <div className="card p-5">
+            <div className="text-sm text-slate-500">Виручка за {days} днів (без скасованих)</div>
+            <div className="mt-1 text-5xl font-semibold tracking-tight tabular">{fmtMoney(data.revenue, true)}</div>
+            <div className="mt-6">
+              <RevenueChart data={data.daily} days={days} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+            <Kpi label="Замовлень" value={String(data.orders)} />
+            <Kpi label="Середній чек" value={fmtMoney(data.averageOrderValue, true)} />
+            <Kpi label="Комісія маркетплейсів" value={fmtMoney(data.commission, true)} />
+            <Kpi label="В роботі зараз" value={String(data.openOrders)} to="/orders?status=NEW,CONFIRMED,PAID,SHIPPED" />
+            <Kpi label="Непрочитані чати" value={String(data.unreadConversations)} to="/inbox" />
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="card">
+              <div className="border-b border-slate-100 px-5 py-3 font-medium">Магазини</div>
+              {data.byShop.length === 0 ? (
+                <Empty icon={<Store className="size-8" />} title="Ще немає замовлень" hint="Підключіть магазин, і замовлення підтягнуться автоматично." action={<Link to="/shops" className="btn-primary">Підключити магазин</Link>} />
+              ) : (
+                <table className="w-full">
+                  <thead><tr><th className="th">Магазин</th><th className="th text-right">Замовлень</th><th className="th text-right">Виручка</th></tr></thead>
+                  <tbody>
+                    {data.byShop.map((s, i) => (
+                      <tr key={s.shop?.id ?? i} className="border-t border-slate-100">
+                        <td className="td">{s.shop && <MarketplaceBadge marketplace={s.shop.marketplace} name={s.shop.name} />}</td>
+                        <td className="td text-right tabular">{s.orders}</td>
+                        <td className="td text-right font-medium tabular">{fmtMoney(s.revenue, true)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div className="card">
+              <div className="border-b border-slate-100 px-5 py-3 font-medium">Статуси замовлень за період</div>
+              <div className="divide-y divide-slate-100">
+                {(Object.entries(data.byStatus) as [OrderStatus, number][])
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([status, count]) => (
+                    <Link key={status} to={`/orders?status=${status}`} className="flex items-center justify-between px-5 py-2.5 hover:bg-slate-50">
+                      <StatusBadge status={status} />
+                      <span className="text-sm font-medium tabular">{count}</span>
+                    </Link>
+                  ))}
+                {Object.keys(data.byStatus).length === 0 && <div className="px-5 py-6 text-sm text-slate-500">Немає даних</div>}
+              </div>
+              {data.lowStockProducts > 0 && (
+                <Link to="/products?stock=low" className="flex items-center gap-2 border-t border-slate-100 px-5 py-3 text-sm text-amber-800 hover:bg-amber-50">
+                  <AlertTriangle className="size-4" /> Закінчується товарів: <b>{data.lowStockProducts}</b>
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Kpi({ label, value, to }: { label: string; value: string; to?: string }) {
+  const body = (
+    <>
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="mt-1 text-2xl font-semibold tracking-tight tabular">{value}</div>
+    </>
+  );
+  return to ? (
+    <Link to={to} className="card p-4 hover:border-slate-300">{body}</Link>
+  ) : (
+    <div className="card p-4">{body}</div>
+  );
+}

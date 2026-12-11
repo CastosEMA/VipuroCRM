@@ -1,0 +1,69 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Empty, Loading, PageHeader, Pagination } from '../components/ui';
+import { api } from '../lib/api';
+import { fmtDate } from '../lib/format';
+import type { Member, Page } from '../lib/types';
+
+interface Entry {
+  id: string;
+  userId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  data: Record<string, unknown>;
+  ip: string | null;
+  createdAt: string;
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  'organization.created': 'Створено організацію',
+  'organization.renamed': 'Перейменовано організацію',
+  'member.added': 'Додано учасника',
+  'member.role_changed': 'Змінено роль',
+  'member.removed': 'Видалено учасника',
+  'shop.connected': 'Підключено магазин',
+  'shop.updated': 'Змінено магазин',
+  'shop.deleted': 'Видалено магазин',
+  'order.status_changed': 'Змінено статус замовлення',
+  'customer.created': 'Створено клієнта',
+  'customer.updated': 'Змінено клієнта',
+  'product.created': 'Створено товар',
+  'product.updated': 'Змінено товар',
+  'stock.adjusted': 'Змінено залишок',
+  'listing.linked': "Прив'язано товар маркетплейсу",
+};
+
+export function AuditPage() {
+  const [page, setPage] = useState(1);
+  const log = useQuery({ queryKey: ['audit', page], queryFn: () => api<Page<Entry>>('/audit-log', { query: { page, pageSize: 50 } }), placeholderData: keepPreviousData });
+  const members = useQuery({ queryKey: ['members'], queryFn: () => api<Member[]>('/organization/members') });
+  const who = (id: string | null) => members.data?.find((m) => m.user.id === id)?.user.name ?? (id ? 'Колишній учасник' : 'Система');
+  return (
+    <>
+      <PageHeader title="Журнал дій" subtitle="Хто, що і коли змінив в організації" />
+      <div className="card">
+        {log.isPending ? (
+          <Loading />
+        ) : !log.data?.items.length ? (
+          <Empty title="Поки що порожньо" hint="Тут з'являтимуться зміни статусів, залишків, магазинів і команди." />
+        ) : (
+          <table className="w-full">
+            <thead className="bg-slate-50/60"><tr><th className="th">Коли</th><th className="th">Хто</th><th className="th">Дія</th><th className="th">Деталі</th></tr></thead>
+            <tbody>
+              {log.data?.items.map((e) => (
+                <tr key={e.id} className="border-t border-slate-100 align-top">
+                  <td className="td whitespace-nowrap text-slate-500">{fmtDate(e.createdAt)}</td>
+                  <td className="td">{who(e.userId)}</td>
+                  <td className="td">{ACTION_LABEL[e.action] ?? e.action}</td>
+                  <td className="td max-w-md truncate font-mono text-xs text-slate-500">{Object.keys(e.data).length ? JSON.stringify(e.data) : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {!!log.data?.items.length && <Pagination page={page} pageSize={log.data.pageSize} total={log.data.total} onPage={setPage} />}
+      </div>
+    </>
+  );
+}

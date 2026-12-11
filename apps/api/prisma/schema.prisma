@@ -1,0 +1,491 @@
+// VipuroCRM v2 — multi-tenant marketplace CRM.
+//
+// Tenancy rule: every business row carries `organizationId`. Services never
+// query a tenant table without it (see TenantPrisma in src/database).
+// Money: integer minor units (kopiyky) + ISO currency. Never floats.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────── Identity & tenancy ───────────────────────────
+
+model User {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  name         String
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  memberships Membership[]
+  sessions    Session[]
+}
+
+model Organization {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  slug      String   @unique
+  plan      Plan     @default(TRIAL)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships   Membership[]
+  shops         Shop[]
+  customers     Customer[]
+  products      Product[]
+  orders        Order[]
+  conversations Conversation[]
+  auditLogs     AuditLog[]
+}
+
+enum Plan {
+  TRIAL
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+/// Role hierarchy: OWNER > ADMIN > MANAGER > OPERATOR
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  OPERATOR
+}
+
+model Membership {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  userId         String       @db.Uuid
+  organizationId String       @db.Uuid
+  role           Role
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+/// Refresh-token session. Token is stored hashed; rotation on every refresh,
+/// reuse of a rotated token revokes the whole family.
+model Session {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @db.Uuid
+  /// Organization the session is currently acting in.
+  organizationId String?   @db.Uuid
+  familyId       String    @db.Uuid
+  tokenHash      String    @unique
+  userAgent      String?
+  ip             String?
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  replacedBy     String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+// ─────────────────────────────── Shops ────────────────────────────────────
+
+enum Marketplace {
+  PROM
+  ROZETKA
+  OLX
+}
+
+enum ShopStatus {
+  ACTIVE
+  PAUSED
+  AUTH_ERROR
+}
+
+/// One connected store account. An organization may connect any number of
+/// shops on the same marketplace (e.g. three Prom stores).
+model Shop {
+  id                   String       @id @default(uuid(7)) @db.Uuid
+  organizationId       String       @db.Uuid
+  marketplace          Marketplace
+  name                 String
+  /// Account id on the marketplace side, once known.
+  externalAccountId    String?
+  /// AES-256-GCM encrypted JSON with API credentials. Never returned by the API.
+  credentialsEncrypted String
+  status               ShopStatus   @default(ACTIVE)
+  lastError            String?
+  syncEnabled          Boolean      @default(true)
+  /// Per-shop sync cursors, e.g. { "orders": "2026-12-01T10:00:00Z" }
+  syncState            Json         @default("{}")
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  orders        Order[]
+  listings      Listing[]
+  conversations Conversation[]
+  syncRuns      SyncRun[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, marketplace])
+}
+
+// ───────────────────────────── Customers ──────────────────────────────────
+
+model Customer {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  /// E.164 without "+", e.g. 380671234567. Dedup key inside an organization.
+  phone          String?
+  email          String?
+  note           String?
+  tags           String[]     @default([])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  orders        Order[]
+  conversations Conversation[]
+
+  @@unique([organizationId, phone])
+  @@index([organizationId, name])
+  @@index([organizationId, email])
+}
+
+// ────────────────────────── Catalog & stock ───────────────────────────────
+
+model Product {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  sku            String
+  name           String
+  description    String?
+  imageUrl       String?
+  /// Base retail price, minor units.
+  price          Int          @default(0)
+  /// Purchase cost, minor units. Used for margin analytics.
+  cost           Int          @default(0)
+  currency       String       @default("UAH")
+  stockOnHand    Int          @default(0)
+  /// Units held by open orders. available = stockOnHand - stockReserved.
+  stockReserved  Int          @default(0)
+  isArchived     Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  listings   Listing[]
+  orderItems OrderItem[]
+  movements  StockMovement[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId, name])
+}
+
+enum StockMovementReason {
+  MANUAL_ADJUSTMENT
+  RECEIPT
+  ORDER_RESERVED
+  ORDER_RELEASED
+  ORDER_SHIPPED
+  ORDER_RETURNED
+}
+
+/// Append-only stock ledger. Product.stockOnHand/stockReserved are the
+/// running totals of this table, updated in the same transaction.
+model StockMovement {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @db.Uuid
+  productId      String              @db.Uuid
+  reason         StockMovementReason
+  deltaOnHand    Int                 @default(0)
+  deltaReserved  Int                 @default(0)
+  orderId        String?             @db.Uuid
+  userId         String?             @db.Uuid
+  note           String?
+  createdAt      DateTime            @default(now())
+  product        Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, productId, createdAt])
+}
+
+enum ListingStatus {
+  ACTIVE
+  HIDDEN
+  OUT_OF_STOCK
+  MODERATION
+  DELETED
+}
+
+/// A product as published in one shop. Links marketplace items to the
+/// internal catalog (productId is optional until the item is matched).
+model Listing {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @db.Uuid
+  shopId         String        @db.Uuid
+  productId      String?       @db.Uuid
+  externalId     String
+  externalSku    String?
+  title          String
+  price          Int
+  currency       String        @default("UAH")
+  quantity       Int?
+  status         ListingStatus
+  externalStatus String?
+  url            String?
+  imageUrl       String?
+  syncedAt       DateTime      @default(now())
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  shop           Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@unique([shopId, externalId])
+  @@index([organizationId, productId])
+  @@index([organizationId, externalSku])
+}
+
+// ─────────────────────────────── Orders ───────────────────────────────────
+
+/// Unified lifecycle across all marketplaces. Marketplace-native status is
+/// kept in Order.externalStatus; adapters map between the two.
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  PAID
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELED
+  RETURNED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+  PAID_OUT
+}
+
+model Order {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  organizationId    String        @db.Uuid
+  shopId            String        @db.Uuid
+  customerId        String?       @db.Uuid
+  externalId        String
+  /// Human-facing number, unique per organization (e.g. P-102345).
+  number            String
+  status            OrderStatus
+  externalStatus    String?
+  paymentStatus     PaymentStatus @default(UNPAID)
+  paymentMethod     String?
+  currency          String        @default("UAH")
+  subtotal          Int
+  deliveryCost      Int           @default(0)
+  total             Int
+  /// Marketplace commission, minor units.
+  commission        Int           @default(0)
+  customerName      String
+  customerPhone     String?
+  customerEmail     String?
+  customerNote      String?
+  deliveryMethod    String?
+  deliveryProvider  String?
+  deliveryAddress   String?
+  trackingNumber    String?
+  managerNote       String?
+  assigneeId        String?       @db.Uuid
+  placedAt          DateTime
+  externalUpdatedAt DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  /// Raw marketplace payload of the last sync, for debugging & re-mapping.
+  raw               Json?
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shop              Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer          Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  items  OrderItem[]
+  events OrderEvent[]
+
+  @@unique([shopId, externalId])
+  @@unique([organizationId, number])
+  @@index([organizationId, status, placedAt(sort: Desc)])
+  @@index([organizationId, placedAt(sort: Desc)])
+  @@index([organizationId, customerPhone])
+  @@index([customerId])
+}
+
+model OrderItem {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  orderId     String   @db.Uuid
+  productId   String?  @db.Uuid
+  externalId  String?
+  sku         String?
+  name        String
+  imageUrl    String?
+  quantity    Int
+  unitPrice   Int
+  total       Int
+  /// Stock already applied for this line (see StockService.reconcileOrder).
+  reservedQty Int      @default(0)
+  shippedQty  Int      @default(0)
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+enum OrderEventType {
+  CREATED
+  STATUS_CHANGED
+  PAYMENT_CHANGED
+  TRACKING_SET
+  NOTE
+  ASSIGNED
+  SYNC_UPDATED
+}
+
+/// Order timeline: every status change, note and sync update.
+model OrderEvent {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  orderId   String         @db.Uuid
+  type      OrderEventType
+  /// null = system / marketplace sync
+  userId    String?        @db.Uuid
+  data      Json           @default("{}")
+  createdAt DateTime       @default(now())
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+}
+
+// ──────────────────────────── Conversations ───────────────────────────────
+
+enum ConversationStatus {
+  OPEN
+  ARCHIVED
+}
+
+model Conversation {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  organizationId  String             @db.Uuid
+  shopId          String             @db.Uuid
+  customerId      String?            @db.Uuid
+  externalId      String
+  /// Marketplace-side identifier of the buyer, needed to reply.
+  externalUserId  String?
+  title           String
+  status          ConversationStatus @default(OPEN)
+  unreadCount     Int                @default(0)
+  lastMessageAt   DateTime?
+  lastMessageText String?
+  assigneeId      String?            @db.Uuid
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shop            Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer        Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  messages Message[]
+
+  @@unique([shopId, externalId])
+  @@index([organizationId, lastMessageAt(sort: Desc)])
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageKind {
+  TEXT
+  CONTEXT
+  ATTACHMENT
+  SYSTEM
+}
+
+enum MessageDelivery {
+  PENDING
+  SENT
+  FAILED
+}
+
+model Message {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  conversationId String           @db.Uuid
+  externalId     String?
+  direction      MessageDirection
+  kind           MessageKind      @default(TEXT)
+  body           String?
+  authorName     String?
+  /// Set when a CRM user sent it.
+  authorUserId   String?          @db.Uuid
+  /// Product/order card or attachments, as provided by the marketplace.
+  payload        Json?
+  isRead         Boolean          @default(false)
+  delivery       MessageDelivery  @default(SENT)
+  sentAt         DateTime
+  createdAt      DateTime         @default(now())
+  conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, externalId])
+  @@index([conversationId, sentAt])
+}
+
+// ─────────────────────────── Sync & audit ─────────────────────────────────
+
+enum SyncKind {
+  ORDERS
+  CONVERSATIONS
+  LISTINGS
+}
+
+enum SyncRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model SyncRun {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  shopId     String        @db.Uuid
+  kind       SyncKind
+  status     SyncRunStatus @default(RUNNING)
+  startedAt  DateTime      @default(now())
+  finishedAt DateTime?
+  created    Int           @default(0)
+  updated    Int           @default(0)
+  error      String?
+  shop       Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, kind, startedAt(sort: Desc)])
+}
+
+model AuditLog {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  userId         String?      @db.Uuid
+  action         String
+  entityType     String
+  entityId       String?
+  data           Json         @default("{}")
+  ip             String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, entityType, entityId])
+}

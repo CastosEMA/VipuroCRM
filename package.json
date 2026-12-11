@@ -1,10 +1,18 @@
 {
-  "name": "vipurocrm-root",
-  "version": "1.0.0",
-  "description": "Root package to run everything via Docker",
+  "name": "vipuro-crm",
+  "private": true,
+  "packageManager": "pnpm@10.33.2",
+  "engines": { "node": ">=22" },
   "scripts": {
-    "start": "docker-compose -f docker-compose.dev.yaml up --build",
-    "start:bg": "docker-compose -f docker-compose.dev.yaml up -d --build",
-    "stop": "docker-compose -f docker-compose.dev.yaml down"
+    "dev": "pnpm -r --parallel --filter ./apps/* dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "infra:up": "docker compose up -d postgres redis",
+    "infra:down": "docker compose down",
+    "db:migrate": "pnpm --filter @vipuro/api db:migrate",
+    "db:seed": "pnpm --filter @vipuro/api db:seed",
+    "db:local": "pnpm --filter @vipuro/api db:local",
+    "demo": "pnpm --filter @vipuro/api demo"
   }
 }

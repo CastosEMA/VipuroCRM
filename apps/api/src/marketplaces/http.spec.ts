@@ -1,0 +1,35 @@
+import { requestJson } from './http.js';
+import { MarketplaceAuthError, MarketplaceError } from './marketplace.types.js';
+
+const res = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+
+describe('requestJson', () => {
+  const sleep = vi.fn(async () => {});
+
+  it('retries 429 honoring Retry-After, then succeeds', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(res(429, {}, { 'retry-after': '2' })).mockResolvedValueOnce(res(200, { ok: true }));
+    await expect(requestJson({ method: 'GET', url: 'https://x.test/a' }, { fetchImpl, sleep })).resolves.toEqual({ ok: true });
+    expect(sleep).toHaveBeenCalledWith(2000);
+  });
+
+  it('retries 5xx up to the limit then throws a retryable error', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async () => res(503, { error: 'down' }));
+    const err = await requestJson({ method: 'GET', url: 'https://x.test/a' }, { fetchImpl, sleep, maxRetries: 2 }).catch((e) => e);
+    expect(err).toBeInstanceOf(MarketplaceError);
+    expect(err.retryable).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('maps 401 to MarketplaceAuthError without retrying', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(res(401, {}));
+    await expect(requestJson({ method: 'GET', url: 'https://x.test/a' }, { fetchImpl, sleep })).rejects.toBeInstanceOf(MarketplaceAuthError);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('serializes query params and skips empty ones', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(res(200, {}));
+    await requestJson({ method: 'GET', url: 'https://x.test/a', query: { a: 1, b: undefined, c: '' } }, { fetchImpl, sleep });
+    expect(String(fetchImpl.mock.calls[0]![0])).toBe('https://x.test/a?a=1');
+  });
+});
