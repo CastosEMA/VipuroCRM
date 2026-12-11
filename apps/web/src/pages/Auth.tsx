@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ErrorNote, Field } from '../components/ui';
@@ -8,6 +9,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [form, setForm] = useState({ organizationName: '', name: '', email: '', password: '' });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const submit = async (e: FormEvent) => {
@@ -50,15 +52,29 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             <input className="input" type="email" required value={form.email} onChange={set('email')} autoComplete="email" />
           </Field>
           <Field label="Пароль" hint={mode === 'register' ? 'Щонайменше 10 символів' : undefined}>
-            <input
-              className="input"
-              type="password"
-              required
-              minLength={mode === 'register' ? 10 : 1}
-              value={form.password}
-              onChange={set('password')}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            />
+            <div className="relative">
+              <input
+                className="input pr-10"
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={mode === 'register' ? 10 : 1}
+                value={form.password}
+                onChange={set('password')}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setShowPassword((v) => !v);
+                }}
+                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-slate-400 hover:text-slate-600"
+                aria-label={showPassword ? 'Сховати пароль' : 'Показати пароль'}
+                title={showPassword ? 'Сховати пароль' : 'Показати пароль'}
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
           </Field>
           <ErrorNote error={error} />
           <button className="btn-primary w-full py-2" disabled={busy}>
