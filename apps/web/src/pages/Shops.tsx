@@ -2,13 +2,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { CheckCircle2, KeyRound, Pause, Play, Plus, RefreshCw, Store, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { MARKETPLACE_LABEL, fmtRelative, hasRole } from '../lib/format';
-import type { Marketplace, MarketplaceInfo, Shop, SyncRun } from '../lib/types';
+import type { Marketplace, MarketplaceInfo, Offer, PricePreset, Shop, SyncRun } from '../lib/types';
 
 const KIND_LABEL: Record<SyncRun['kind'], string> = { ORDERS: 'Замовлення', CONVERSATIONS: 'Чати', LISTINGS: 'Товари' };
+
+const TOKEN_HINT: Partial<Record<Marketplace, string>> = {
+  PROM: 'Кабінет Prom → Налаштування → Управління API-токенами. Потрібні права на замовлення, повідомлення та товари. Токен зберігається зашифрованим.',
+  ROZETKA: 'Кабінет продавця Rozetka → Налаштування → Безпека API → Генерувати API-токен. Роль має бачити замовлення, чати й товари. Пароль від кабінету не потрібен, токен зберігається зашифрованим.',
+};
 
 export function ShopsPage() {
   const { role } = useAuth();
@@ -27,7 +33,7 @@ export function ShopsPage() {
         <Loading />
       ) : !shops.data?.length ? (
         <div className="card">
-          <Empty icon={<Store className="size-10" />} title="Жодного магазину ще не підключено" hint="Підключіть Prom.ua за API-токеном: замовлення, чати й товари почнуть синхронізуватися за хвилину." action={isAdmin && <button className="btn-primary" onClick={() => setConnecting(true)}>Підключити магазин</button>} />
+          <Empty icon={<Store className="size-10" />} title="Жодного магазину ще не підключено" hint="Підключіть Prom.ua або Rozetka за API-токеном: замовлення, чати й товари почнуть синхронізуватися за хвилину." action={isAdmin && <button className="btn-primary" onClick={() => setConnecting(true)}>Підключити магазин</button>} />
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -97,6 +103,7 @@ function ShopCard({ shop }: { shop: Shop }) {
           );
         })}
       </div>
+      {hasRole(role, 'ADMIN') && <ShopSelling shop={shop} onSaved={refresh} />}
       <div className="flex flex-wrap gap-2 p-3">
         {hasRole(role, 'MANAGER') && <button className="btn-secondary" disabled={sync.isPending} onClick={() => sync.mutate()}><RefreshCw className="size-3.5" /> Синхронізувати</button>}
         {hasRole(role, 'ADMIN') && (
@@ -110,6 +117,40 @@ function ShopCard({ shop }: { shop: Shop }) {
       </div>
       <TokenDialog shop={shop} open={tokenOpen} onClose={() => setTokenOpen(false)} />
       <DeleteDialog shop={shop} open={deleteOpen} onClose={() => setDeleteOpen(false)} />
+    </div>
+  );
+}
+
+/** Default price preset and opt-in stock push. */
+function ShopSelling({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const presets = useQuery({ queryKey: ['pricing', 'presets'], queryFn: () => api<PricePreset[]>('/pricing/presets') });
+  const plan = useQuery({ queryKey: ['pricing', 'plan', shop.id], queryFn: () => api<Offer[]>('/pricing/plan', { query: { shopId: shop.id } }), enabled: asking });
+  const save = useMutation({
+    mutationFn: (body: { presetId?: string | null; autoPushStock?: boolean }) => api(`/shops/${shop.id}`, { method: 'PATCH', body }),
+    onSuccess: () => { onSaved(); setAsking(false); toast('Збережено'); },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  const onSale = plan.data?.filter((o) => o.status === 'ACTIVE' || o.status === 'OUT_OF_STOCK') ?? [];
+  const toZero = onSale.filter((o) => o.warnings.includes('ZERO_STOCK'));
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-slate-100 px-4 py-3 text-sm">
+      <label className="flex items-center gap-2">Пресет цін
+        <select className="input w-44" value={shop.presetId ?? ''} disabled={save.isPending} onChange={(e) => save.mutate({ presetId: e.target.value || null })}>
+          <option value="">без пресету</option>
+          {presets.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={shop.autoPushStock} disabled={save.isPending} onChange={() => (shop.autoPushStock ? save.mutate({ autoPushStock: false }) : setAsking(true))} /> Передавати залишки автоматично</label>
+      <Modal open={asking} onClose={() => setAsking(false)} title="Передавати залишки автоматично?" footer={<><button className="btn-secondary" onClick={() => setAsking(false)}>Скасувати</button><button className="btn-primary" disabled={!plan.data || save.isPending} onClick={() => save.mutate({ autoPushStock: true })}>Увімкнути</button></>}>
+        <div className="space-y-2 text-sm text-slate-600">
+          <p>Після кожної синхронізації замовлень CRM оновлюватиме кількість у зв'язаних оголошеннях. Продали на одному маркетплейсі, на іншому стане менше. Ціни не змінюються.</p>
+          {plan.isPending ? <p>Рахуємо…</p> : plan.error ? <ErrorNote error={plan.error} /> : (
+            <p>Зараз зміниться оголошень: <b>{onSale.filter((o) => o.quantityChanged).length}</b>{toZero.length > 0 && <span className="text-amber-700">, з них зникнуть з продажу: <b>{toZero.length}</b>. Перевірте, чи правильні залишки в каталозі</span>}. <Link className="text-brand-700 hover:underline" to="/pricing">Подивитися</Link></p>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -151,7 +192,7 @@ function ConnectShop({ open, onClose }: { open: boolean; onClose: () => void }) 
         <Field label="Назва магазину в CRM" hint="Щоб розрізняти кілька магазинів на одному маркетплейсі">
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Напр. «Prom: аксесуари»" />
         </Field>
-        <Field label="API-токен Prom.ua" hint="Кабінет Prom → Налаштування → Управління API-токенами. Потрібні права на замовлення, повідомлення та товари. Токен зберігається зашифрованим.">
+        <Field label={`API-токен ${MARKETPLACE_LABEL[marketplace]}`} hint={TOKEN_HINT[marketplace]}>
           <input className="input font-mono" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
         </Field>
         <ErrorNote error={m.error} />

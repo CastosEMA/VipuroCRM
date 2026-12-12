@@ -43,6 +43,7 @@ model Organization {
   shops         Shop[]
   customers     Customer[]
   products      Product[]
+  pricePresets  PricePreset[]
   orders        Order[]
   conversations Conversation[]
   auditLogs     AuditLog[]
@@ -127,6 +128,10 @@ model Shop {
   syncEnabled          Boolean      @default(true)
   /// Per-shop sync cursors, e.g. { "orders": "2026-12-01T10:00:00Z" }
   syncState            Json         @default("{}")
+  /// Default pricing preset for listings of this shop.
+  presetId             String?      @db.Uuid
+  /// Opt-in: push available quantity to the marketplace after every order sync.
+  autoPushStock        Boolean      @default(false)
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -135,6 +140,7 @@ model Shop {
   listings      Listing[]
   conversations Conversation[]
   syncRuns      SyncRun[]
+  preset        PricePreset?   @relation(fields: [presetId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, name])
   @@index([organizationId, marketplace])
@@ -193,6 +199,50 @@ model Product {
   @@index([organizationId, name])
 }
 
+enum PresetMode {
+  /// catalog price + percent + fixed amount
+  MARKUP
+  /// price that leaves `percentBp` of it as profit after commission and cost
+  MARGIN
+}
+
+enum PriceRounding {
+  /// whole hryvnias
+  UNIT
+  /// up to the next ten: 412 -> 420
+  TEN
+  /// up to the next number ending in 9: 412 -> 419
+  NINE
+}
+
+/// Reusable "how a product is sold on that marketplace" rule: price and stock.
+/// Percentages are basis points (1% = 100), money is minor units.
+model PricePreset {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  organizationId  String        @db.Uuid
+  name            String
+  mode            PresetMode    @default(MARKUP)
+  percentBp       Int           @default(0)
+  fixedAmount     Int           @default(0)
+  /// MARKUP only: raise the price so that the buyer covers the commission.
+  coverCommission Boolean       @default(false)
+  /// Used when the marketplace does not report the commission of a listing.
+  commissionBp    Int?
+  rounding        PriceRounding @default(UNIT)
+  /// Units kept back from the marketplace.
+  stockBuffer     Int           @default(0)
+  /// Never show more than this many units.
+  maxQuantity     Int?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  shops    Shop[]
+  listings Listing[]
+
+  @@unique([organizationId, name])
+}
+
 enum StockMovementReason {
   MANUAL_ADJUSTMENT
   RECEIPT
@@ -245,11 +295,26 @@ model Listing {
   externalStatus String?
   url            String?
   imageUrl       String?
+  /// Catalog units one sale of this listing takes ("set of 3" = 3).
+  packSize       Int           @default(1)
+  /// The user decided about the link by hand; sync must not auto-link it again.
+  linkLocked     Boolean       @default(false)
+  /// Commission reported by the marketplace, basis points.
+  commissionBp   Int?
+  /// Overrides the shop preset.
+  presetId       String?       @db.Uuid
+  /// Price set by hand, minor units; wins over any preset.
+  manualPrice    Int?
+  /// Last quantity sent to the marketplace and why it was refused, if it was.
+  pushedQuantity Int?
+  pushError      String?
+  pushedAt       DateTime?
   syncedAt       DateTime      @default(now())
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   shop           Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
   product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  preset         PricePreset?  @relation(fields: [presetId], references: [id], onDelete: SetNull)
 
   @@unique([shopId, externalId])
   @@index([organizationId, productId])
@@ -306,6 +371,9 @@ model Order {
   trackingNumber    String?
   managerNote       String?
   assigneeId        String?       @db.Uuid
+  /// False for orders that had left the warehouse before the shop was connected:
+  /// the merchant's stock count already excludes them.
+  stockTracked      Boolean       @default(true)
   placedAt          DateTime
   externalUpdatedAt DateTime?
   createdAt         DateTime      @default(now())
@@ -336,6 +404,8 @@ model OrderItem {
   name        String
   imageUrl    String?
   quantity    Int
+  /// Catalog units per sold unit, copied from the listing when the line was linked.
+  packSize    Int      @default(1)
   unitPrice   Int
   total       Int
   /// Stock already applied for this line (see StockService.reconcileOrder).

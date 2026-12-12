@@ -75,9 +75,25 @@ export interface NormalizedListing {
   externalStatus: string;
   url: string | null;
   imageUrl: string | null;
+  /** Commission in basis points, when the marketplace reports it per listing. */
+  commissionBp?: number | null;
+}
+
+/** Price (minor units) and/or quantity to set on a published listing. */
+export interface ListingUpdate {
+  externalId: string;
+  price?: number;
+  quantity?: number;
+}
+
+export interface ListingUpdateResult {
+  ok: string[];
+  /** externalId -> reason */
+  errors: Record<string, string>;
 }
 
 export interface StatusChangeOptions {
+  trackingNumber?: string | null;
   cancelReason?: string;
   cancelText?: string;
 }
@@ -88,6 +104,8 @@ export interface AdapterCapabilities {
   tracking: boolean;
   conversations: boolean;
   listings: boolean;
+  /** Can change price and quantity of published listings. */
+  listingsPush: boolean;
 }
 
 export interface MarketplaceAdapter<C = unknown> {
@@ -107,6 +125,7 @@ export interface MarketplaceAdapter<C = unknown> {
   fetchConversations(creds: C, opts: { since?: Date }): AsyncIterable<NormalizedConversation>;
   sendMessage(creds: C, conversation: { externalId: string; externalUserId: string | null }, body: string): Promise<{ externalId: string }>;
   fetchListings(creds: C, opts: { modifiedSince?: Date }): AsyncIterable<NormalizedListing>;
+  updateListings(creds: C, updates: ListingUpdate[]): Promise<ListingUpdateResult>;
 }
 
 // ── Errors ──

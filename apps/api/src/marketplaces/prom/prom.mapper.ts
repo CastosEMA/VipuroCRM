@@ -1,3 +1,4 @@
+import { kyivOffsetMinutes } from '../../common/kyiv-time.js';
 import { toMinor } from '../../common/money.js';
 import type { ListingStatus, OrderStatus, PaymentStatus } from '../../generated/prisma/enums.js';
 import type { NormalizedConversation, NormalizedListing, NormalizedMessage, NormalizedOrder } from '../marketplace.types.js';
@@ -19,16 +20,6 @@ export function parsePromDate(value: string | null | undefined, assume: 'kyiv' |
   if (Number.isNaN(asUtc.getTime())) return null;
   if (assume === 'utc') return asUtc;
   return new Date(asUtc.getTime() - kyivOffsetMinutes(asUtc) * 60_000);
-}
-
-export function kyivOffsetMinutes(at: Date): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Kyiv', timeZoneName: 'longOffset' })
-    .formatToParts(at)
-    .find((p) => p.type === 'timeZoneName')?.value; // e.g. "GMT+02:00"
-  const m = parts?.match(/GMT([+-])(\d{2}):?(\d{2})?/);
-  if (!m) return 120;
-  const sign = m[1] === '-' ? -1 : 1;
-  return sign * (Number(m[2]) * 60 + Number(m[3] ?? 0));
 }
 
 /** "YYYY-MM-DDTHH:mm:ss" in the given zone, as Prom query params expect. */

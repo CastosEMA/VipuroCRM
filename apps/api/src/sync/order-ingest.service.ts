@@ -2,12 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { resolveCustomer } from '../customers/customer-resolver.js';
 import { PrismaService, type Tx } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import type { OrderStatus } from '../generated/prisma/enums.js';
 import type { NormalizedOrder, NormalizedOrderItem } from '../marketplaces/marketplace.types.js';
+import { RESERVING } from '../stock/stock.rules.js';
 import { StockService } from '../stock/stock.service.js';
 
 export interface IngestShop {
   id: string;
   organizationId: string;
+  /** Orders shipped before this moment never touch stock. */
+  connectedAt?: Date;
 }
 
 export type IngestResult = 'created' | 'updated' | 'unchanged';
@@ -33,7 +37,7 @@ export class OrderIngestService {
         include: { items: true },
       });
       const customerId = await resolveCustomer(tx, shop.organizationId, o.customer);
-      const items = await this.linkItems(tx, shop, o.items);
+      const items = keepLinks(await this.linkItems(tx, shop, o.items), existing);
 
       const common = {
         externalStatus: o.externalStatus,
@@ -68,6 +72,7 @@ export class OrderIngestService {
             status: o.status,
             trackingNumber: o.trackingNumber,
             placedAt: o.placedAt,
+            stockTracked: RESERVING.has(o.status) || !shop.connectedAt || o.placedAt >= shop.connectedAt,
             items: { create: items },
             events: { create: { type: 'CREATED', data: { status: o.status, externalStatus: o.externalStatus, source: 'sync' } } },
           },
@@ -116,18 +121,23 @@ export class OrderIngestService {
     });
   }
 
-  /** Match order lines to catalog products: by listing (shop + external id), then by SKU. */
+  /** Match order lines to catalog products: by listing (shop + external id), then by SKU unless the user unlinked it. */
   private async linkItems(tx: Tx, shop: IngestShop, items: NormalizedOrderItem[]) {
     const externalIds = items.map((i) => i.externalId).filter((v): v is string => Boolean(v));
     const skus = items.map((i) => i.sku).filter((v): v is string => Boolean(v));
     const [listings, products] = await Promise.all([
       externalIds.length
-        ? tx.listing.findMany({ where: { shopId: shop.id, externalId: { in: externalIds }, productId: { not: null } }, select: { externalId: true, productId: true } })
+        ? tx.listing.findMany({ where: { shopId: shop.id, externalId: { in: externalIds } }, select: { externalId: true, productId: true, packSize: true, linkLocked: true } })
         : [],
       skus.length ? tx.product.findMany({ where: { organizationId: shop.organizationId, sku: { in: skus } }, select: { id: true, sku: true } }) : [],
     ]);
-    const byListing = new Map(listings.map((l) => [l.externalId, l.productId]));
+    const byListing = new Map(listings.map((l) => [l.externalId, l]));
     const bySku = new Map(products.map((p) => [p.sku, p.id]));
+    const resolve = (i: NormalizedOrderItem) => {
+      const listing = i.externalId ? byListing.get(i.externalId) : undefined;
+      if (listing?.productId || listing?.linkLocked) return { productId: listing.productId, packSize: listing.packSize };
+      return { productId: (i.sku && bySku.get(i.sku)) || null, packSize: 1 };
+    };
     return items.map((i) => ({
       externalId: i.externalId,
       sku: i.sku,
@@ -136,7 +146,7 @@ export class OrderIngestService {
       quantity: i.quantity,
       unitPrice: i.unitPrice,
       total: i.total,
-      productId: (i.externalId && byListing.get(i.externalId)) || (i.sku && bySku.get(i.sku)) || null,
+      ...resolve(i),
     }));
   }
 
@@ -146,9 +156,26 @@ export class OrderIngestService {
   }
 }
 
-function signature(items: { externalId: string | null; quantity: number; unitPrice: number; productId: string | null }[]) {
+/**
+ * A line keeps the product it was first linked to: relinking a listing today must
+ * not rewrite the stock history of orders that already left. Open orders are moved
+ * by StockService.relinkListing at the moment of relinking.
+ */
+function keepLinks<T extends { externalId: string | null; productId: string | null; packSize: number }>(
+  items: T[],
+  existing: { status: OrderStatus; items: { externalId: string | null; productId: string | null; packSize: number }[] } | null,
+): T[] {
+  if (!existing) return items;
+  return items.map((i) => {
+    const before = existing.items.find((e) => e.externalId !== null && e.externalId === i.externalId);
+    if (!before || (!before.productId && RESERVING.has(existing.status))) return i;
+    return { ...i, productId: before.productId, packSize: before.packSize };
+  });
+}
+
+function signature(items: { externalId: string | null; quantity: number; unitPrice: number; productId: string | null; packSize: number }[]) {
   return items
-    .map((i) => `${i.externalId}:${i.quantity}:${i.unitPrice}:${i.productId}`)
+    .map((i) => `${i.externalId}:${i.quantity}:${i.unitPrice}:${i.productId}:${i.packSize}`)
     .sort()
     .join('|');
 }

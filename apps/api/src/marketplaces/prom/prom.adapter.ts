@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { OrderStatus } from '../../generated/prisma/enums.js';
 import { type HttpClientOptions, requestJson } from '../http.js';
 import {
+  type ListingUpdate,
+  type ListingUpdateResult,
   type MarketplaceAdapter,
   MarketplaceAuthError,
   MarketplaceError,
@@ -33,7 +35,7 @@ const TRACKING_PROVIDERS = new Set(['nova_poshta', 'ukrposhta', 'meest']);
 @Injectable()
 export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
   readonly marketplace = 'PROM' as const;
-  readonly capabilities = { orders: true, orderStatusPush: true, tracking: true, conversations: true, listings: true };
+  readonly capabilities = { orders: true, orderStatusPush: true, tracking: true, conversations: true, listings: true, listingsPush: true };
   readonly credentialsSchema = z.object({ apiToken: z.string().trim().min(20, 'Prom API token looks too short').max(500) });
   readonly pushableStatuses: readonly OrderStatus[] = ['CONFIRMED', 'PAID', 'SHIPPED', 'DELIVERED', 'COMPLETED', 'CANCELED', 'RETURNED'];
   readonly cancelReasons = PROM_CANCEL_REASONS;
@@ -139,6 +141,31 @@ export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
       if (lastId !== undefined && minId - 1 >= lastId) return;
       lastId = minId - 1;
     }
+  }
+
+  async updateListings(creds: PromCredentials, updates: ListingUpdate[]): Promise<ListingUpdateResult> {
+    const result: ListingUpdateResult = { ok: [], errors: {} };
+    for (let i = 0; i < updates.length; i += PAGE) {
+      const batch = updates.slice(i, i + PAGE);
+      const res = await this.call<{ processed_ids?: number[]; errors?: Record<string, unknown> }>(
+        creds,
+        'POST',
+        '/products/edit',
+        undefined,
+        batch.map((u) => ({
+          id: Number(u.externalId),
+          ...(u.price !== undefined ? { price: u.price / 100 } : {}),
+          ...(u.quantity !== undefined ? { quantity_in_stock: u.quantity, presence: u.quantity > 0 ? 'available' : 'not_available', in_stock: u.quantity > 0 } : {}),
+        })),
+      );
+      const processed = new Set((res.processed_ids ?? []).map(String));
+      for (const { externalId } of batch) {
+        const err = res.errors?.[externalId];
+        if (processed.has(externalId) && !err) result.ok.push(externalId);
+        else result.errors[externalId] = err ? (typeof err === 'string' ? err : JSON.stringify(err)).slice(0, 300) : 'Prom не підтвердив зміну';
+      }
+    }
+    return result;
   }
 
   // ── transport ──

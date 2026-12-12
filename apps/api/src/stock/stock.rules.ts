@@ -1,6 +1,6 @@
 import type { OrderStatus, StockMovementReason } from '../generated/prisma/enums.js';
 
-const RESERVING: ReadonlySet<OrderStatus> = new Set(['NEW', 'CONFIRMED', 'PAID']);
+export const RESERVING: ReadonlySet<OrderStatus> = new Set(['NEW', 'CONFIRMED', 'PAID']);
 const SHIPPED: ReadonlySet<OrderStatus> = new Set(['SHIPPED', 'DELIVERED', 'COMPLETED']);
 
 /** How much of a line's quantity should be reserved / shipped for a status. */

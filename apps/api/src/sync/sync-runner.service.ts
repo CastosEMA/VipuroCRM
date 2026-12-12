@@ -5,6 +5,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import type { SyncKind } from '../generated/prisma/enums.js';
 import { MarketplaceRegistry } from '../marketplaces/marketplace.registry.js';
 import { MarketplaceAuthError } from '../marketplaces/marketplace.types.js';
+import { PricingService } from '../pricing/pricing.service.js';
 import { ConversationIngestService } from './conversation-ingest.service.js';
 import { ListingIngestService } from './listing-ingest.service.js';
 import { OrderIngestService, type IngestResult } from './order-ingest.service.js';
@@ -23,6 +24,7 @@ export class SyncRunner {
     private readonly orders: OrderIngestService,
     private readonly conversations: ConversationIngestService,
     private readonly listings: ListingIngestService,
+    private readonly pricing: PricingService,
   ) {}
 
   async run(shopId: string, kind: SyncKind, opts: { manual?: boolean } = {}) {
@@ -45,7 +47,7 @@ export class SyncRunner {
     const cursor = state[kind] ? new Date(new Date(state[kind]).getTime() - CURSOR_OVERLAP_MS) : undefined;
     const startedAt = new Date();
     const run = await this.prisma.syncRun.create({ data: { shopId, kind, startedAt } });
-    const ingestShop = { id: shop.id, organizationId: shop.organizationId };
+    const ingestShop = { id: shop.id, organizationId: shop.organizationId, connectedAt: shop.createdAt };
 
     const counts = { created: 0, updated: 0 };
     const itemErrors: string[] = [];
@@ -86,6 +88,7 @@ export class SyncRunner {
           },
         }),
       ]);
+      if (kind === 'ORDERS') await this.pushStock(shopId);
       return { runId: run.id, ...counts, errors: itemErrors.length };
     } catch (err) {
       const message = (err as Error).message.slice(0, 2000);
@@ -96,6 +99,16 @@ export class SyncRunner {
       ]);
       this.logger.warn({ shopId, kind, err: message, isAuth }, 'Sync run failed');
       return { runId: run.id, ...counts, failed: message };
+    }
+  }
+
+  /** Orders are already saved, so a failed push must not fail the sync; it is retried on the next run. */
+  private async pushStock(shopId: string) {
+    try {
+      await this.pricing.syncStock(shopId);
+    } catch (err) {
+      this.logger.warn({ shopId, err: (err as Error).message }, 'Stock push failed');
+      await this.prisma.shop.update({ where: { id: shopId }, data: { lastError: `Залишки не передано: ${(err as Error).message}`.slice(0, 2000) } });
     }
   }
 }

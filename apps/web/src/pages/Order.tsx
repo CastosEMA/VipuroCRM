@@ -107,7 +107,7 @@ export function OrderPage() {
                         )}
                       </div>
                     </td>
-                    <td className="td text-right whitespace-nowrap tabular text-slate-600">{i.quantity} × {fmtMoney(i.unitPrice)}</td>
+                    <td className="td text-right whitespace-nowrap tabular text-slate-600">{i.quantity} × {fmtMoney(i.unitPrice)}{i.packSize > 1 && <div className="text-xs text-slate-500">{i.quantity * i.packSize} шт зі складу</div>}</td>
                     <td className="td text-right font-medium whitespace-nowrap tabular">{fmtMoney(i.total)}</td>
                   </tr>
                 ))}
@@ -118,6 +118,13 @@ export function OrderPage() {
               {o.deliveryCost > 0 && <Row label="Доставка" value={fmtMoney(o.deliveryCost)} />}
               {o.commission > 0 && <Row label="Комісія маркетплейсу" value={`−${fmtMoney(o.commission)}`} muted />}
               <Row label="Разом" value={fmtMoney(o.total)} strong />
+              {o.profit && (
+                <>
+                  <Row label="Собівартість" value={`−${fmtMoney(o.profit.cost)}`} muted />
+                  {o.profit.commissionSource === 'ESTIMATE' && <Row label="Комісія (оцінка за оголошенням)" value={`−${fmtMoney(o.profit.commission)}`} muted />}
+                  <Row label={o.profit.commissionSource === 'UNKNOWN' ? 'Прибуток без урахування комісії' : 'Чистий прибуток'} value={fmtMoney(o.profit.amount)} strong />
+                </>
+              )}
             </div>
           </div>
 

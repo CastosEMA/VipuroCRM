@@ -39,6 +39,8 @@ export interface Shop extends ShopRef {
   status: 'ACTIVE' | 'PAUSED' | 'AUTH_ERROR';
   lastError: string | null;
   syncEnabled: boolean;
+  presetId: string | null;
+  autoPushStock: boolean;
   createdAt: string;
   _count?: { orders: number; conversations: number; listings: number };
   lastRuns?: SyncRun[];
@@ -95,11 +97,14 @@ export interface OrderDetail extends Omit<OrderRow, '_count'> {
     sku: string | null;
     imageUrl: string | null;
     quantity: number;
+    packSize: number;
     unitPrice: number;
     total: number;
     product: { id: string; sku: string; name: string; stockOnHand: number; stockReserved: number } | null;
   }[];
   events: OrderEvent[];
+  /** null when some line has no linked product or no purchase cost. */
+  profit: { amount: number; cost: number; commission: number; commissionSource: 'ACTUAL' | 'ESTIMATE' | 'UNKNOWN' } | null;
   allowedTransitions: OrderStatus[];
   users: { id: string; name: string }[];
 }
@@ -160,10 +165,72 @@ export interface Listing {
   externalSku: string | null;
   title: string;
   price: number;
+  packSize: number;
   status: string;
   imageUrl: string | null;
   shop: ShopRef;
   product: { id: string; sku: string; name: string } | null;
+}
+
+export type OfferWarning = 'NO_COST' | 'NO_COMMISSION' | 'NO_PRICE' | 'CURRENCY' | 'LOSS' | 'BIG_CHANGE' | 'ZERO_STOCK';
+
+/** One listing of a catalog product: what is live now and what the preset wants. */
+export interface Offer {
+  listingId: string;
+  title: string;
+  url: string | null;
+  externalSku: string | null;
+  status: string;
+  shop: ShopRef;
+  product: { id: string; sku: string; name: string };
+  packSize: number;
+  preset: { id: string; name: string; inherited: boolean } | null;
+  manualPrice: number | null;
+  commissionBp: number | null;
+  currentPrice: number;
+  newPrice: number | null;
+  currentQuantity: number | null;
+  newQuantity: number;
+  currentProfit: number | null;
+  newProfit: number | null;
+  priceChanged: boolean;
+  quantityChanged: boolean;
+  pushError: string | null;
+  warnings: OfferWarning[];
+}
+
+export interface ApplyResult {
+  updated: string[];
+  errors: Record<string, string>;
+}
+
+export interface PricePreset {
+  id: string;
+  name: string;
+  mode: 'MARKUP' | 'MARGIN';
+  percentBp: number;
+  fixedAmount: number;
+  coverCommission: boolean;
+  commissionBp: number | null;
+  rounding: 'UNIT' | 'TEN' | 'NINE';
+  stockBuffer: number;
+  maxQuantity: number | null;
+  shops?: ShopRef[];
+  _count?: { shops: number; listings: number };
+}
+
+export interface ProductDetail extends Product {
+  offers: Offer[];
+  movements: { id: string; reason: string; deltaOnHand: number; deltaReserved: number; orderId: string | null; note: string | null; createdAt: string }[];
+}
+
+export interface Suggestions {
+  items: {
+    listing: Listing;
+    candidates: { productId: string; score: number; strong: boolean; reason: 'SKU' | 'SKU_PART' | 'TITLE'; packSize: number; product: { id: string; sku: string; name: string; price: number } }[];
+  }[];
+  matched: number;
+  unmatched: number;
 }
 
 export interface Member {

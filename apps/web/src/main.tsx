@@ -14,6 +14,8 @@ import { DashboardPage } from './pages/Dashboard';
 import { InboxPage } from './pages/Inbox';
 import { OrderPage } from './pages/Order';
 import { OrdersPage } from './pages/Orders';
+import { PricingPage } from './pages/Pricing';
+import { ProductPage } from './pages/Product';
 import { ProductsPage } from './pages/Products';
 import { ShopsPage } from './pages/Shops';
 import { TeamPage } from './pages/Team';
@@ -60,6 +62,8 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="customers" element={<CustomersPage />} />
                 <Route path="customers/:id" element={<CustomerPage />} />
                 <Route path="products" element={<ProductsPage />} />
+                <Route path="products/:id" element={<ProductPage />} />
+                <Route path="pricing" element={<PricingPage />} />
                 <Route path="shops" element={<ShopsPage />} />
                 <Route path="team" element={<TeamPage />} />
                 <Route path="audit" element={<AuditPage />} />

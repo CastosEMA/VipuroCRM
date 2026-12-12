@@ -1,5 +1,6 @@
 import { PromAdapter } from '../src/marketplaces/prom/prom.adapter.js';
-import type { NormalizedConversation, NormalizedOrder } from '../src/marketplaces/marketplace.types.js';
+import { RozetkaAdapter } from '../src/marketplaces/rozetka/rozetka.adapter.js';
+import type { ListingUpdate, NormalizedConversation, NormalizedListing, NormalizedOrder } from '../src/marketplaces/marketplace.types.js';
 import type { OrderStatus } from '../src/generated/prisma/enums.js';
 import { MarketplaceAuthError } from '../src/marketplaces/marketplace.types.js';
 
@@ -9,6 +10,9 @@ export class FakePromAdapter extends PromAdapter {
   conversations: NormalizedConversation[] = [];
   pushed: { externalId: string; status: OrderStatus }[] = [];
   sent: { room: string; body: string }[] = [];
+  listings: NormalizedListing[] = [];
+  updates: ListingUpdate[] = [];
+  refuse: Record<string, string> = {};
   rejectToken = false;
   failPush = false;
 
@@ -26,7 +30,13 @@ export class FakePromAdapter extends PromAdapter {
     for (const c of this.conversations) yield structuredClone(c);
   }
 
-  override async *fetchListings() {}
+  override async *fetchListings() {
+    for (const l of this.listings) yield structuredClone(l);
+  }
+
+  override async updateListings(_c: unknown, updates: ListingUpdate[]) {
+    return recordUpdates(this, updates);
+  }
 
   override async pushOrderStatus(_c: unknown, externalId: string, status: OrderStatus) {
     if (this.failPush) throw new (await import('../src/marketplaces/marketplace.types.js')).MarketplaceError('Prom is down', 503, true);
@@ -41,4 +51,36 @@ export class FakePromAdapter extends PromAdapter {
     this.sent.push({ room: conv.externalId, body });
     return { externalId: `sent-${this.sent.length}` };
   }
+}
+
+/** Rozetka without HTTP: real capabilities and cancel reasons, in-memory data. */
+export class FakeRozetkaAdapter extends RozetkaAdapter {
+  orders: NormalizedOrder[] = [];
+  listings: NormalizedListing[] = [];
+  updates: ListingUpdate[] = [];
+  refuse: Record<string, string> = {};
+
+  override async testConnection() {
+    return {};
+  }
+
+  override async *fetchOrders() {
+    for (const o of this.orders) yield structuredClone(o);
+  }
+
+  override async *fetchConversations() {}
+
+  override async *fetchListings() {
+    for (const l of this.listings) yield structuredClone(l);
+  }
+
+  override async updateListings(_c: unknown, updates: ListingUpdate[]) {
+    return recordUpdates(this, updates);
+  }
+}
+
+function recordUpdates(fake: { updates: ListingUpdate[]; refuse: Record<string, string> }, updates: ListingUpdate[]) {
+  fake.updates.push(...updates);
+  const refused = updates.filter((u) => fake.refuse[u.externalId]);
+  return { ok: updates.filter((u) => !refused.includes(u)).map((u) => u.externalId), errors: Object.fromEntries(refused.map((u) => [u.externalId, fake.refuse[u.externalId]!])) };
 }

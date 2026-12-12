@@ -10,6 +10,8 @@ A multi-tenant CRM for sellers on Ukrainian marketplaces (Prom, Rozetka, OLX). O
 |---|---|
 | **Orders** | One feed from all shops. Status transitions are validated on the server. A status change is sent to the marketplace first and saved locally only after the marketplace confirms it. Also: tracking numbers (TTN), notes and an event history. |
 | **Stock** | One SKU catalog per organization. Stock is reserved for open orders, deducted on shipment and returned on cancel or return. Every change is a row in the StockMovement ledger. Recalculation is idempotent. |
+| **Linking** | One catalog product can have many listings with different titles, SKUs and pack sizes. The CRM suggests pairs and a person confirms them. Open orders reserve stock in catalog units. |
+| **Price presets** | Rules per shop or listing: markup or target margin, commission covered by the price, rounding, stock buffer. Changes are previewed with the profit per sale and sent only after confirmation. Automatic stock push is opt-in per shop. |
 | **Chats** | Marketplace messages in one inbox, with unread counts and replies. A reply is sent with PENDING status and becomes SENT or FAILED. |
 | **Customers** | Customers are de-duplicated by phone number (E.164) across all shops, with LTV and order history. |
 | **Shops** | Marketplace tokens are encrypted with AES-256-GCM. Each shop has its own sync settings. A bad token puts the shop into the `AUTH_ERROR` state. |
@@ -17,7 +19,7 @@ A multi-tenant CRM for sellers on Ukrainian marketplaces (Prom, Rozetka, OLX). O
 | **Security** | argon2id password hashes. A short-lived JWT plus a refresh token in an httpOnly cookie. Refresh tokens rotate, and reuse of an old one is detected. Also helmet, rate limiting and an audit log. |
 | **Analytics** | Revenue, average order value, commissions, a breakdown by shop and status counts. Days follow Kyiv time. |
 
-**Marketplace status:** Prom is fully supported (orders, statuses, TTN, chats, products). Rozetka and OLX have the adapter interface ready but are not implemented yet, and they show as "not available yet".
+**Marketplace status:** Prom and Rozetka support orders, statuses, TTN, chats, products, and price/stock updates. The Rozetka adapter follows the official API docs and has not been run against a live seller account yet. OLX has the adapter interface ready but is not implemented.
 
 ## Stack
 
@@ -61,7 +63,7 @@ Without Redis, set `QUEUE_DRIVER=inline` in `.env`. The sync jobs then run insid
 
 ```bash
 pnpm db:migrate     # apply the migrations
-pnpm demo           # optional: demo organization, 2 Prom shops, 75 orders, chats
+pnpm demo           # optional: demo organization, 2 Prom shops and 1 Rozetka shop, orders, chats
 pnpm dev            # API on :4000, web on :5173
 ```
 

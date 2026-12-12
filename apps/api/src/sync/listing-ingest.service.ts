@@ -10,11 +10,11 @@ export class ListingIngestService {
   async ingest(shop: IngestShop, l: NormalizedListing): Promise<IngestResult> {
     const existing = await this.prisma.listing.findUnique({
       where: { shopId_externalId: { shopId: shop.id, externalId: l.externalId } },
-      select: { id: true, productId: true },
+      select: { id: true, productId: true, linkLocked: true },
     });
-    // Auto-link to the catalog by SKU when not linked yet.
+    // Auto-link to the catalog by SKU, unless the user has unlinked this listing.
     let productId = existing?.productId ?? null;
-    if (!productId && l.externalSku) {
+    if (!productId && !existing?.linkLocked && l.externalSku) {
       const product = await this.prisma.product.findUnique({
         where: { organizationId_sku: { organizationId: shop.organizationId, sku: l.externalSku } },
         select: { id: true },
@@ -32,6 +32,7 @@ export class ListingIngestService {
       url: l.url,
       imageUrl: l.imageUrl,
       productId,
+      ...(l.commissionBp !== undefined ? { commissionBp: l.commissionBp } : {}),
       syncedAt: new Date(),
     };
     await this.prisma.listing.upsert({

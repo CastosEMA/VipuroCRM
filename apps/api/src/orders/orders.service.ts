@@ -80,14 +80,39 @@ export class OrdersService {
       include: {
         shop: { select: { id: true, name: true, marketplace: true } },
         customer: { select: { id: true, name: true, phone: true, email: true, _count: { select: { orders: true } } } },
-        items: { include: { product: { select: { id: true, sku: true, name: true, stockOnHand: true, stockReserved: true } } } },
+        items: { include: { product: { select: { id: true, sku: true, name: true, cost: true, stockOnHand: true, stockReserved: true } } } },
         events: { orderBy: { createdAt: 'desc' } },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
     const userIds = [...new Set([...order.events.map((e) => e.userId), order.assigneeId].filter((v): v is string => Boolean(v)))];
     const users = userIds.length ? await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [];
-    return { ...order, allowedTransitions: ORDER_TRANSITIONS[order.status], users };
+    return { ...order, profit: await this.profit(order), allowedTransitions: ORDER_TRANSITIONS[order.status], users };
+  }
+
+  /**
+   * What the order leaves after commission and purchase cost. Marketplaces that do
+   * not report the commission per order (Rozetka) get an estimate from the listing.
+   */
+  private async profit(order: {
+    shopId: string;
+    subtotal: number;
+    commission: number;
+    items: { externalId: string | null; quantity: number; packSize: number; total: number; product: { cost: number } | null }[];
+  }) {
+    if (!order.items.length || order.items.some((i) => !i.product || i.product.cost <= 0)) return null;
+    const cost = order.items.reduce((s, i) => s + i.product!.cost * i.packSize * i.quantity, 0);
+    let commission = order.commission;
+    let commissionSource: 'ACTUAL' | 'ESTIMATE' | 'UNKNOWN' = 'ACTUAL';
+    if (!commission) {
+      const externalIds = order.items.flatMap((i) => (i.externalId ? [i.externalId] : []));
+      const listings = await this.prisma.listing.findMany({ where: { shopId: order.shopId, externalId: { in: externalIds } }, select: { externalId: true, commissionBp: true } });
+      const rate = new Map(listings.map((l) => [l.externalId, l.commissionBp]));
+      const known = order.items.every((i) => i.externalId && rate.get(i.externalId) != null);
+      commissionSource = known ? 'ESTIMATE' : 'UNKNOWN';
+      if (known) commission = order.items.reduce((s, i) => s + Math.round((i.total * rate.get(i.externalId!)!) / 10_000), 0);
+    }
+    return { amount: order.subtotal - commission - cost, cost, commission, commissionSource };
   }
 
   /**
@@ -104,7 +129,7 @@ export class OrdersService {
     const { adapter, creds } = await this.shops.forShop(auth.organizationId, order.shopId);
     let externalStatus = order.externalStatus;
     try {
-      const pushed = await adapter.pushOrderStatus(creds, order.externalId, input.status, { cancelReason: input.cancelReason, cancelText: input.cancelText });
+      const pushed = await adapter.pushOrderStatus(creds, order.externalId, input.status, { cancelReason: input.cancelReason, cancelText: input.cancelText, trackingNumber: order.trackingNumber });
       if (pushed) externalStatus = pushed;
     } catch (err) {
       throw await this.marketplaceFailure(err, order.shopId);

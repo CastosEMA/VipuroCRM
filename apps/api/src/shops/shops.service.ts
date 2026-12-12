@@ -6,6 +6,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { Marketplace, SyncKind } from '../generated/prisma/enums.js';
 import { MarketplaceRegistry } from '../marketplaces/marketplace.registry.js';
 import { MarketplaceError } from '../marketplaces/marketplace.types.js';
+import { PricingService } from '../pricing/pricing.service.js';
 import { SyncScheduler } from '../sync/sync.scheduler.js';
 
 const PUBLIC_SELECT = {
@@ -17,6 +18,8 @@ const PUBLIC_SELECT = {
   lastError: true,
   syncEnabled: true,
   syncState: true,
+  presetId: true,
+  autoPushStock: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -29,6 +32,7 @@ export class ShopsService {
     private readonly registry: MarketplaceRegistry,
     private readonly scheduler: SyncScheduler,
     private readonly audit: AuditService,
+    private readonly pricing: PricingService,
   ) {}
 
   async list(organizationId: string) {
@@ -72,12 +76,18 @@ export class ShopsService {
     return shop;
   }
 
-  async update(auth: AuthContext, id: string, input: { name?: string; syncEnabled?: boolean; credentials?: unknown }) {
+  async update(auth: AuthContext, id: string, input: { name?: string; syncEnabled?: boolean; credentials?: unknown; presetId?: string | null; autoPushStock?: boolean }) {
     const current = await this.prisma.shop.findFirst({ where: { id, organizationId: auth.organizationId } });
     if (!current) throw new NotFoundException('Shop not found');
     const data: Record<string, unknown> = {};
     if (input.name !== undefined) data.name = input.name;
     if (input.syncEnabled !== undefined) data.syncEnabled = input.syncEnabled;
+    if (input.presetId) await this.pricing.ensurePreset(auth.organizationId, input.presetId);
+    if (input.presetId !== undefined) data.presetId = input.presetId;
+    if (input.autoPushStock !== undefined) {
+      if (input.autoPushStock && !this.registry.get(current.marketplace).capabilities.listingsPush) throw new BadRequestException('This marketplace does not accept stock updates');
+      data.autoPushStock = input.autoPushStock;
+    }
     if (input.credentials !== undefined) {
       const adapter = this.registry.get(current.marketplace);
       const creds = this.parseCreds(adapter.credentialsSchema, input.credentials);
@@ -91,7 +101,7 @@ export class ShopsService {
       action: 'shop.updated',
       entityType: 'Shop',
       entityId: id,
-      data: { name: input.name, syncEnabled: input.syncEnabled, credentialsChanged: input.credentials !== undefined },
+      data: { name: input.name, syncEnabled: input.syncEnabled, presetId: input.presetId, autoPushStock: input.autoPushStock, credentialsChanged: input.credentials !== undefined },
     });
     await this.scheduler.ensure(shop);
     return shop;

@@ -7,7 +7,9 @@ import { pageQuery, toSkipTake } from '../common/pagination.js';
 import { ZodPipe } from '../common/zod.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { PricingService } from '../pricing/pricing.service.js';
 import { StockService } from '../stock/stock.service.js';
+import { ProductMatcher, STRONG_SCORE } from './matching.rules.js';
 
 const listQuery = pageQuery.extend({
   q: z.string().trim().max(100).optional(),
@@ -26,7 +28,12 @@ const productBody = z.object({
 });
 const updateBody = productBody.omit({ stockOnHand: true }).partial().extend({ isArchived: z.boolean().optional() });
 const adjustBody = z.object({ delta: z.number().int().min(-100_000).max(100_000), reason: z.enum(['MANUAL_ADJUSTMENT', 'RECEIPT']), note: z.string().max(500).optional() });
-const linkBody = z.object({ listingId: z.uuid(), productId: z.uuid().nullable() });
+const packSize = z.number().int().min(1).max(1000);
+const linkItem = z.object({ listingId: z.uuid(), productId: z.uuid().nullable(), packSize: packSize.default(1) });
+const linkManyBody = z.object({ items: z.array(linkItem).min(1).max(200) });
+const listingBody = z.object({ packSize: packSize.optional(), presetId: z.uuid().nullable().optional(), manualPrice: z.number().int().min(100).max(1_000_000_000).nullable().optional() });
+const fromListingsBody = z.object({ listingIds: z.array(z.uuid()).min(1).max(200) });
+const MAX_SUGGESTIONS = 100;
 const LOW_STOCK = 3;
 
 @Injectable()
@@ -35,6 +42,7 @@ export class ProductsService {
     private readonly prisma: PrismaService,
     private readonly stock: StockService,
     private readonly audit: AuditService,
+    private readonly pricing: PricingService,
   ) {}
 
   async list(organizationId: string, q: z.infer<typeof listQuery>) {
@@ -50,13 +58,10 @@ export class ProductsService {
   }
 
   async get(organizationId: string, id: string) {
-    const product = await this.prisma.product.findFirst({
-      where: { id, organizationId },
-      include: { listings: { include: { shop: { select: { id: true, name: true, marketplace: true } } } } },
-    });
+    const product = await this.prisma.product.findFirst({ where: { id, organizationId } });
     if (!product) throw new NotFoundException('Product not found');
-    const movements = await this.stock.movements(organizationId, id, 50);
-    return { ...product, available: product.stockOnHand - product.stockReserved, movements };
+    const [movements, offers] = await Promise.all([this.stock.movements(organizationId, id, 50), this.pricing.plan(organizationId, { productId: id })]);
+    return { ...product, available: product.stockOnHand - product.stockReserved, movements, offers };
   }
 
   async create(auth: AuthContext, input: z.infer<typeof productBody>) {
@@ -66,7 +71,11 @@ export class ProductsService {
         await tx.stockMovement.create({ data: { organizationId: auth.organizationId, productId: p.id, reason: 'RECEIPT', deltaOnHand: input.stockOnHand, userId: auth.userId, note: 'Initial stock' } });
       }
       // Auto-link existing listings that carry the same SKU.
-      await tx.listing.updateMany({ where: { organizationId: auth.organizationId, externalSku: input.sku, productId: null }, data: { productId: p.id } });
+const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organizationId, externalSku: input.sku, productId: null, linkLocked: false } });
+      for (const l of sameSku) {
+        await tx.listing.update({ where: { id: l.id }, data: { productId: p.id } });
+        await this.stock.relinkListing(tx, l, { productId: p.id, packSize: l.packSize }, auth.userId);
+      }
       return p;
     });
     await this.audit.record(auth, { action: 'product.created', entityType: 'Product', entityId: product.id, data: { sku: product.sku } });
@@ -105,13 +114,90 @@ export class ProductsService {
     return { items, total, page: q.page, pageSize: q.pageSize };
   }
 
-  async link(auth: AuthContext, input: z.infer<typeof linkBody>) {
-    const listing = await this.prisma.listing.findFirst({ where: { id: input.listingId, organizationId: auth.organizationId } });
+  async link(auth: AuthContext, items: z.infer<typeof linkManyBody>['items']) {
+    const listings = await this.prisma.listing.findMany({ where: { id: { in: items.map((i) => i.listingId) }, organizationId: auth.organizationId } });
+    const byId = new Map(listings.map((l) => [l.id, l]));
+    if (byId.size !== new Set(items.map((i) => i.listingId)).size) throw new NotFoundException('Listing not found');
+    const productIds = [...new Set(items.flatMap((i) => (i.productId ? [i.productId] : [])))];
+    const known = await this.prisma.product.count({ where: { id: { in: productIds }, organizationId: auth.organizationId } });
+    if (known !== productIds.length) throw new NotFoundException('Product not found');
+
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const i of items) {
+          const link = { productId: i.productId, packSize: i.productId ? i.packSize : 1 };
+          await tx.listing.update({ where: { id: i.listingId }, data: { ...link, linkLocked: true } });
+          await this.stock.relinkListing(tx, byId.get(i.listingId)!, link, auth.userId);
+          await this.audit.record(auth, { action: 'listing.linked', entityType: 'Listing', entityId: i.listingId, data: link }, tx);
+        }
+      },
+      { timeout: 60_000 },
+    );
+    return { linked: items.length };
+  }
+
+  async updateListing(auth: AuthContext, id: string, input: z.infer<typeof listingBody>) {
+    const listing = await this.prisma.listing.findFirst({ where: { id, organizationId: auth.organizationId } });
     if (!listing) throw new NotFoundException('Listing not found');
-    if (input.productId) await this.ensure(auth.organizationId, input.productId);
-    await this.prisma.listing.update({ where: { id: listing.id }, data: { productId: input.productId } });
-    await this.audit.record(auth, { action: 'listing.linked', entityType: 'Listing', entityId: listing.id, data: { productId: input.productId } });
+    if (input.presetId) await this.pricing.ensurePreset(auth.organizationId, input.presetId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.listing.update({ where: { id }, data: input });
+      if (input.packSize !== undefined && input.packSize !== listing.packSize) {
+        await this.stock.relinkListing(tx, listing, { productId: listing.productId, packSize: input.packSize }, auth.userId);
+      }
+      await this.audit.record(auth, { action: 'listing.updated', entityType: 'Listing', entityId: id, data: input }, tx);
+    });
     return { ok: true };
+  }
+
+  /** Unlinked listings with the catalog products they most likely are, surest first. */
+  async suggestions(organizationId: string) {
+    const [products, listings] = await Promise.all([
+      this.prisma.product.findMany({ where: { organizationId, isArchived: false }, select: { id: true, sku: true, name: true, price: true, imageUrl: true } }),
+      this.prisma.listing.findMany({
+        where: { organizationId, productId: null, status: { not: 'DELETED' } },
+        include: { shop: { select: { id: true, name: true, marketplace: true } } },
+        orderBy: { title: 'asc' },
+        take: 5000,
+      }),
+    ]);
+    const matcher = new ProductMatcher(products);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const matched = listings
+      .map((l) => ({ listing: l, candidates: matcher.match(l).map((m) => ({ ...m, strong: m.score >= STRONG_SCORE, product: byId.get(m.productId)! })) }))
+      .filter((s) => s.candidates.length > 0)
+      .sort((a, b) => b.candidates[0]!.score - a.candidates[0]!.score);
+    return { items: matched.slice(0, MAX_SUGGESTIONS), matched: matched.length, unmatched: listings.length - matched.length };
+  }
+
+  /** Starts the catalog from what is already sold on a marketplace. */
+  async createFromListings(auth: AuthContext, listingIds: string[]) {
+    const listings = await this.prisma.listing.findMany({ where: { id: { in: listingIds }, organizationId: auth.organizationId, productId: null } });
+    const skipped: { listingId: string; reason: string }[] = [];
+    let created = 0;
+    for (const l of listings) {
+      const sku = (l.externalSku ?? l.externalId).slice(0, 64);
+      const taken = await this.prisma.product.findUnique({ where: { organizationId_sku: { organizationId: auth.organizationId, sku } }, select: { id: true } });
+      if (taken) {
+        skipped.push({ listingId: l.id, reason: `Товар з артикулом ${sku} уже є в каталозі` });
+        continue;
+      }
+      // The marketplace quantity excludes units already held by open orders, which get reserved below.
+      await this.prisma.$transaction(async (tx) => {
+        const product = await tx.product.create({ data: { organizationId: auth.organizationId, sku, name: l.title.slice(0, 300), price: l.currency === 'UAH' ? l.price : 0, imageUrl: l.imageUrl } });
+        await tx.listing.update({ where: { id: l.id }, data: { productId: product.id, packSize: 1, linkLocked: true } });
+        await this.stock.relinkListing(tx, l, { productId: product.id, packSize: 1 }, auth.userId);
+        const { stockReserved } = await tx.product.findUniqueOrThrow({ where: { id: product.id }, select: { stockReserved: true } });
+        const onHand = l.quantity === null ? 0 : l.quantity + stockReserved;
+        if (onHand > 0) {
+          await tx.product.update({ where: { id: product.id }, data: { stockOnHand: onHand } });
+          await tx.stockMovement.create({ data: { organizationId: auth.organizationId, productId: product.id, reason: 'RECEIPT', deltaOnHand: onHand, userId: auth.userId, note: 'Залишок з маркетплейсу' } });
+        }
+        await this.audit.record(auth, { action: 'product.created', entityType: 'Product', entityId: product.id, data: { sku, fromListing: l.id } }, tx);
+      });
+      created++;
+    }
+    return { created, skipped };
   }
 
   private async ensure(organizationId: string, id: string) {
@@ -159,10 +245,27 @@ export class ProductsController {
     return this.products.listings(auth.organizationId, q);
   }
 
+  @Get('listings/suggestions')
+  suggestions(@Auth() auth: AuthContext) {
+    return this.products.suggestions(auth.organizationId);
+  }
+
   @Post('listings/link')
   @RequireRole('MANAGER')
-  link(@Auth() auth: AuthContext, @Body(new ZodPipe(linkBody)) body: z.infer<typeof linkBody>) {
-    return this.products.link(auth, body);
+  link(@Auth() auth: AuthContext, @Body(new ZodPipe(linkManyBody)) body: z.infer<typeof linkManyBody>) {
+    return this.products.link(auth, body.items);
+  }
+
+  @Post('listings/to-catalog')
+  @RequireRole('MANAGER')
+  toCatalog(@Auth() auth: AuthContext, @Body(new ZodPipe(fromListingsBody)) body: z.infer<typeof fromListingsBody>) {
+    return this.products.createFromListings(auth, body.listingIds);
+  }
+
+  @Patch('listings/:id')
+  @RequireRole('MANAGER')
+  updateListing(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(listingBody)) body: z.infer<typeof listingBody>) {
+    return this.products.updateListing(auth, id, body);
   }
 }
 

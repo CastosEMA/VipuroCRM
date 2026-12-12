@@ -16,6 +16,8 @@ const updateShop = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   syncEnabled: z.boolean().optional(),
   credentials: z.record(z.string(), z.unknown()).optional(),
+  presetId: z.uuid().nullable().optional(),
+  autoPushStock: z.boolean().optional(),
 });
 const syncNow = z.object({ kinds: z.array(z.enum(['ORDERS', 'CONVERSATIONS', 'LISTINGS'])).min(1).optional() }).default({});
 

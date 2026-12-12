@@ -7,7 +7,8 @@ import { configureApp } from '../src/bootstrap.js';
 import { validateEnv } from '../src/config/env.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { PromAdapter } from '../src/marketplaces/prom/prom.adapter.js';
-import { FakePromAdapter } from './fake-prom.js';
+import { RozetkaAdapter } from '../src/marketplaces/rozetka/rozetka.adapter.js';
+import { FakePromAdapter, FakeRozetkaAdapter } from './fake-prom.js';
 
 export async function createTestApp() {
   const env = validateEnv({
@@ -19,14 +20,17 @@ export async function createTestApp() {
     SYNC_WORKERS_ENABLED: 'false',
   });
   const fake = new FakePromAdapter();
+  const rozetka = new FakeRozetkaAdapter();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
     .overrideProvider(PromAdapter)
     .useValue(fake)
+    .overrideProvider(RozetkaAdapter)
+    .useValue(rozetka)
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });
   configureApp(app, env);
   await app.init();
-  return { app, prisma: app.get(PrismaService), fake, http: () => request(app.getHttpServer()) };
+  return { app, prisma: app.get(PrismaService), fake, rozetka, http: () => request(app.getHttpServer()) };
 }
 
 let seq = 0;

@@ -16,6 +16,7 @@ import { HealthController } from './health/health.controller.js';
 import { MarketplacesModule } from './marketplaces/marketplaces.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
+import { PricingModule } from './pricing/pricing.module.js';
 import { ProductsModule } from './products/products.module.js';
 import { ShopsModule } from './shops/shops.module.js';
 import { StockModule } from './stock/stock.module.js';
@@ -47,6 +48,7 @@ import { SyncModule } from './sync/sync.module.js';
     AuthModule,
     MarketplacesModule,
     StockModule,
+    PricingModule,
     ShopsModule,
     OrganizationsModule,
     OrdersModule,

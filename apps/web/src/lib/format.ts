@@ -1,9 +1,15 @@
-import type { Marketplace, OrderStatus, PaymentStatus, Role } from './types';
+import type { Marketplace, OfferWarning, OrderStatus, PaymentStatus, Role } from './types';
 
 const money = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH', maximumFractionDigits: 2 });
 const moneyShort = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH', maximumFractionDigits: 0 });
 
 export const fmtMoney = (minor: number, short = false) => (short ? moneyShort : money).format(minor / 100);
+
+/** "1 299,50" -> kopiyky */
+export const parseMoney = (v: string) => Math.round(Number(v.replace(/\s/g, '').replace(',', '.') || 0) * 100);
+
+/** Basis points: 1250 -> "12,5%" */
+export const fmtPercent = (bp: number) => `${(bp / 100).toLocaleString('uk-UA', { maximumFractionDigits: 1 })}%`;
 
 export const fmtDate = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -75,3 +81,15 @@ export const MARKETPLACE_TONE: Record<Marketplace, string> = {
 export const ROLE_LABEL: Record<Role, string> = { OWNER: 'Власник', ADMIN: 'Адміністратор', MANAGER: 'Менеджер', OPERATOR: 'Оператор' };
 const RANK: Record<Role, number> = { OWNER: 4, ADMIN: 3, MANAGER: 2, OPERATOR: 1 };
 export const hasRole = (actual: Role | null | undefined, required: Role) => Boolean(actual) && RANK[actual!] >= RANK[required];
+
+const NOTE = 'bg-slate-100 text-slate-600 ring-slate-200';
+const WARN = 'bg-amber-50 text-amber-800 ring-amber-200';
+export const OFFER_WARNING: Record<OfferWarning, { text: string; tone: string }> = {
+  NO_COST: { text: 'немає собівартості', tone: NOTE },
+  NO_COMMISSION: { text: 'комісія невідома', tone: NOTE },
+  NO_PRICE: { text: 'пресет не може порахувати ціну', tone: WARN },
+  CURRENCY: { text: 'ціна не в гривні, пропускаємо', tone: WARN },
+  LOSS: { text: 'продаж у збиток', tone: 'bg-red-50 text-red-700 ring-red-200' },
+  BIG_CHANGE: { text: 'різка зміна ціни', tone: WARN },
+  ZERO_STOCK: { text: 'зникне з продажу', tone: WARN },
+};

@@ -2,14 +2,18 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import type { Marketplace } from '../generated/prisma/enums.js';
 import type { MarketplaceAdapter } from './marketplace.types.js';
 import { PromAdapter } from './prom/prom.adapter.js';
+import { RozetkaAdapter } from './rozetka/rozetka.adapter.js';
 
-/** Resolves the adapter for a shop's marketplace. Add Rozetka/OLX here. */
+/** Resolves the adapter for a shop's marketplace. Add OLX here. */
 @Injectable()
 export class MarketplaceRegistry {
   private readonly adapters: Map<Marketplace, MarketplaceAdapter>;
 
-  constructor(prom: PromAdapter) {
-    this.adapters = new Map<Marketplace, MarketplaceAdapter>([['PROM', prom as MarketplaceAdapter]]);
+  constructor(prom: PromAdapter, rozetka: RozetkaAdapter) {
+    this.adapters = new Map<Marketplace, MarketplaceAdapter>([
+      ['PROM', prom as MarketplaceAdapter],
+      ['ROZETKA', rozetka as MarketplaceAdapter],
+    ]);
   }
 
   get(marketplace: Marketplace): MarketplaceAdapter {

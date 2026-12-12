@@ -1,32 +1,39 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Boxes, Link2, Plus } from 'lucide-react';
+import { Boxes, Link2, PackagePlus, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
+import { LinkSuggestions } from '../components/LinkSuggestions';
 import { Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, Pagination, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fmtMoney, hasRole } from '../lib/format';
+import { fmtMoney, hasRole, parseMoney } from '../lib/format';
 import type { Listing, Page, Product } from '../lib/types';
+
+const TABS = [
+  { id: 'catalog', label: 'Каталог і залишки' },
+  { id: 'listings', label: 'Товари на маркетплейсах' },
+  { id: 'match', label: 'Зв\'язати товари' },
+] as const;
 
 export function ProductsPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'listings' ? 'listings' : 'catalog';
+  const tab = TABS.find((t) => t.id === params.get('tab'))?.id ?? 'catalog';
   return (
     <>
       <PageHeader title="Товари і склад" />
       <div className="mb-4 flex gap-1 border-b border-slate-200">
-        {(['catalog', 'listings'] as const).map((t) => (
+        {TABS.map(({ id: t, label }) => (
           <button
             key={t}
             onClick={() => setParams(t === 'catalog' ? {} : { tab: t })}
             className={clsx('-mb-px border-b-2 px-3 py-2 text-sm font-medium', tab === t ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}
           >
-            {t === 'catalog' ? 'Каталог і залишки' : 'Товари на маркетплейсах'}
+            {label}
           </button>
         ))}
       </div>
-      {tab === 'catalog' ? <Catalog /> : <Listings />}
+      {tab === 'catalog' ? <Catalog /> : tab === 'listings' ? <Listings /> : <LinkSuggestions />}
     </>
   );
 }
@@ -72,7 +79,7 @@ function Catalog() {
           <tbody>
             {list.data.items.map((p) => (
               <tr key={p.id} className="border-t border-slate-100">
-                <td className="td"><div className="font-medium">{p.name}</div><div className="text-xs text-slate-500">{p.sku} · {p._count?.listings ?? 0} на маркетплейсах</div></td>
+                <td className="td"><Link to={`/products/${p.id}`} className="font-medium hover:text-brand-700 hover:underline">{p.name}</Link><div className="text-xs text-slate-500">{p.sku} · {p._count?.listings ?? 0} на маркетплейсах</div></td>
                 <td className="td text-right tabular">{fmtMoney(p.price)}</td>
                 <td className="td text-right tabular text-slate-500">{fmtMoney(p.cost)}</td>
                 <td className="td text-right tabular">{p.stockOnHand}</td>
@@ -91,14 +98,12 @@ function Catalog() {
   );
 }
 
-const toMinor = (v: string) => Math.round(Number(v.replace(',', '.') || 0) * 100);
-
 function CreateProduct({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState({ sku: '', name: '', price: '', cost: '', stockOnHand: '0' });
   const m = useMutation({
-    mutationFn: () => api('/products', { method: 'POST', body: { sku: f.sku, name: f.name, price: toMinor(f.price), cost: toMinor(f.cost), stockOnHand: Number(f.stockOnHand) || 0 } }),
+    mutationFn: () => api('/products', { method: 'POST', body: { sku: f.sku, name: f.name, price: parseMoney(f.price), cost: parseMoney(f.cost), stockOnHand: Number(f.stockOnHand) || 0 } }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['products'] });
       toast('Товар додано');
@@ -110,7 +115,7 @@ function CreateProduct({ open, onClose }: { open: boolean; onClose: () => void }
   return (
     <Modal open={open} onClose={onClose} title="Новий товар" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={!f.sku || !f.name || m.isPending} onClick={() => m.mutate()}>Додати</button></>}>
       <div className="space-y-3">
-        <Field label="Артикул (SKU)" hint="Має збігатися з артикулом на маркетплейсі для автоматичного зв'язку"><input className="input" value={f.sku} onChange={set('sku')} /></Field>
+        <Field label="Артикул (SKU)" hint="З однаковим артикулом зв'яжеться сам, для різних є вкладка «Зв'язати товари»"><input className="input" value={f.sku} onChange={set('sku')} /></Field>
         <Field label="Назва"><input className="input" value={f.name} onChange={set('name')} /></Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Ціна, ₴"><input className="input" inputMode="decimal" value={f.price} onChange={set('price')} /></Field>
@@ -161,7 +166,9 @@ function Listings() {
   const qc = useQueryClient();
   const toast = useToast();
   const { role } = useAuth();
-  const [unlinked, setUnlinked] = useState(false);
+  const [params] = useSearchParams();
+  const [unlinked, setUnlinked] = useState(params.get('unlinked') === '1');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [linking, setLinking] = useState<Listing | null>(null);
@@ -170,9 +177,23 @@ function Listings() {
     queryFn: () => api<Page<Listing>>('/listings', { query: { unlinked: unlinked || undefined, q, page, pageSize: 50 } }),
     placeholderData: keepPreviousData,
   });
+  const canEdit = hasRole(role, 'MANAGER');
+  const refresh = () => { for (const key of ['listings', 'products', 'pricing']) void qc.invalidateQueries({ queryKey: [key] }); };
+  const toCatalog = useMutation({
+    mutationFn: () => api<{ created: number; skipped: { reason: string }[] }>('/listings/to-catalog', { method: 'POST', body: { listingIds: [...picked] } }),
+    onSuccess: (r) => {
+      if (r.created) toast(`Додано в каталог: ${r.created}. Вкажіть собівартість, щоб бачити прибуток.`);
+      if (r.skipped.length) toast(`Пропущено: ${r.skipped.length}. ${r.skipped[0]!.reason}`, 'error');
+      setPicked(new Set());
+      refresh();
+    },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  const free = list.data?.items.filter((l) => !l.product) ?? [];
+  const allPicked = free.length > 0 && free.every((l) => picked.has(l.id));
   const unlink = useMutation({
-    mutationFn: (listingId: string) => api('/listings/link', { method: 'POST', body: { listingId, productId: null } }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['listings'] }),
+    mutationFn: (listingId: string) => api('/listings/link', { method: 'POST', body: { items: [{ listingId, productId: null }] } }),
+    onSuccess: refresh,
     onError: (e) => toast(errorMessage(e), 'error'),
   });
   return (
@@ -180,6 +201,8 @@ function Listings() {
       <div className="flex items-center gap-3 border-b border-slate-100 p-3">
         <input className="input w-72" placeholder="Назва або артикул…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={unlinked} onChange={(e) => { setUnlinked(e.target.checked); setPage(1); }} /> Тільки не пов'язані з каталогом</label>
+        <div className="flex-1" />
+        {canEdit && picked.size > 0 && <button className="btn-primary" disabled={toCatalog.isPending} onClick={() => toCatalog.mutate()}><PackagePlus className="size-4" /> Створити товари в каталозі ({picked.size})</button>}
       </div>
       {list.isPending ? (
         <Loading />
@@ -187,16 +210,17 @@ function Listings() {
         <Empty title="Немає товарів з маркетплейсів" hint="Вони підтягуються під час синхронізації магазинів." />
       ) : (
         <table className="w-full">
-          <thead className="bg-slate-50/60"><tr><th className="th">Товар на маркетплейсі</th><th className="th">Магазин</th><th className="th text-right">Ціна</th><th className="th">Каталог</th></tr></thead>
+          <thead className="bg-slate-50/60"><tr>{canEdit && <th className="th w-8"><input type="checkbox" aria-label="Вибрати всі не пов'язані" disabled={!free.length} checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(free.map((l) => l.id)))} /></th>}<th className="th">Товар на маркетплейсі</th><th className="th">Магазин</th><th className="th text-right">Ціна</th><th className="th">Каталог</th></tr></thead>
           <tbody>
             {list.data.items.map((l) => (
               <tr key={l.id} className="border-t border-slate-100">
+                {canEdit && <td className="td"><input type="checkbox" aria-label={`Вибрати ${l.title}`} disabled={Boolean(l.product)} checked={picked.has(l.id)} onChange={() => setPicked((x) => { const n = new Set(x); if (!n.delete(l.id)) n.add(l.id); return n; })} /></td>}
                 <td className="td"><div className="font-medium">{l.title}</div><div className="text-xs text-slate-500">{l.externalSku ?? 'без артикула'} · {l.status}</div></td>
                 <td className="td"><MarketplaceBadge marketplace={l.shop.marketplace} name={l.shop.name} /></td>
                 <td className="td text-right tabular">{fmtMoney(l.price)}</td>
                 <td className="td">
                   {l.product ? (
-                    <span className="text-sm">{l.product.sku} {hasRole(role, 'MANAGER') && <button className="btn-ghost ml-1 px-1 py-0 text-xs" onClick={() => unlink.mutate(l.id)}>відв'язати</button>}</span>
+                    <span className="text-sm"><Link className="hover:underline" to={`/products/${l.product.id}`}>{l.product.sku}</Link>{l.packSize > 1 && <span className="text-slate-500"> × {l.packSize} шт</span>} {hasRole(role, 'MANAGER') && <button className="btn-ghost ml-1 px-1 py-0 text-xs" onClick={() => unlink.mutate(l.id)}>відв'язати</button>}</span>
                   ) : hasRole(role, 'MANAGER') ? (
                     <button className="btn-secondary py-1 text-xs" onClick={() => setLinking(l)}><Link2 className="size-3.5" /> Прив'язати</button>
                   ) : (
@@ -217,17 +241,20 @@ function Listings() {
 function LinkDialog({ listing, onClose }: { listing: Listing | null; onClose: () => void }) {
   const qc = useQueryClient();
   const [q, setQ] = useState('');
+  const [pack, setPack] = useState('1');
   const products = useQuery({ queryKey: ['products', 'pick', q], queryFn: () => api<Page<Product>>('/products', { query: { q, pageSize: 20 } }), enabled: Boolean(listing) });
   const m = useMutation({
-    mutationFn: (productId: string) => api('/listings/link', { method: 'POST', body: { listingId: listing!.id, productId } }),
+    mutationFn: (productId: string) => api('/listings/link', { method: 'POST', body: { items: [{ listingId: listing!.id, productId, packSize: Math.max(1, Math.round(Number(pack) || 1)) }] } }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['listings'] });
+      for (const key of ['listings', 'products', 'pricing']) void qc.invalidateQueries({ queryKey: [key] });
+      setPack('1');
       onClose();
     },
   });
   return (
     <Modal open={Boolean(listing)} onClose={onClose} title="Прив'язати до товару з каталогу">
       <div className="mb-2 text-sm text-slate-600">{listing?.title}</div>
+      <label className="mb-2 flex items-center gap-2 text-sm text-slate-600">В одному продажу <input className="input w-20" type="number" min={1} max={1000} value={pack} onChange={(e) => setPack(e.target.value)} /> шт товару</label>
       <input className="input mb-2" autoFocus placeholder="Пошук у каталозі…" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
         {products.data?.items.map((p) => (

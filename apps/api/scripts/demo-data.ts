@@ -12,8 +12,10 @@ import { validateEnv } from '../src/config/env.js';
 import { CryptoService } from '../src/crypto/crypto.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { mapPromOrder, mapPromRoom } from '../src/marketplaces/prom/prom.mapper.js';
+import { mapRozetkaGoods, mapRozetkaOrder } from '../src/marketplaces/rozetka/rozetka.mapper.js';
 import type { PromChatMessage, PromOrder } from '../src/marketplaces/prom/prom.types.js';
 import { ConversationIngestService } from '../src/sync/conversation-ingest.service.js';
+import { ListingIngestService } from '../src/sync/listing-ingest.service.js';
 import { OrderIngestService } from '../src/sync/order-ingest.service.js';
 
 const EMAIL = 'demo@vipuro.local';
@@ -32,11 +34,12 @@ const user = await prisma.user.create({ data: { email: EMAIL, name: 'Юрій', 
 const org = await prisma.organization.create({ data: { name: 'Vipuro Store', slug: `vipuro-demo-${Date.now()}` } });
 await prisma.membership.create({ data: { userId: user.id, organizationId: org.id, role: 'OWNER' } });
 
-const mkShop = (name: string) =>
+const mkShop = (name: string, marketplace: 'PROM' | 'ROZETKA' = 'PROM') =>
   prisma.shop.create({
-    data: { organizationId: org.id, marketplace: 'PROM', name, syncEnabled: false, credentialsEncrypted: crypto.encryptJson({ apiToken: 'demo-token-not-real-0000000' }) },
+    data: { organizationId: org.id, marketplace, name, syncEnabled: false, credentialsEncrypted: crypto.encryptJson({ apiToken: 'demo-token-not-real-0000000' }) },
   });
 const shops = [await mkShop('Prom: Аксесуари'), await mkShop('Prom: Електроніка')];
+const rozetka = await mkShop('Rozetka', 'ROZETKA');
 
 const catalog = [
   { sku: 'CASE-IP15-BLK', name: 'Чохол iPhone 15 чорний', price: 39900, cost: 12000, stock: 80 },
@@ -49,6 +52,31 @@ for (const p of catalog) {
   const product = await prisma.product.create({ data: { organizationId: org.id, sku: p.sku, name: p.name, price: p.price, cost: p.cost, stockOnHand: p.stock } });
   if (p.stock) await prisma.stockMovement.create({ data: { organizationId: org.id, productId: product.id, reason: 'RECEIPT', deltaOnHand: p.stock, note: 'Демо' } });
 }
+
+// The same goods on the marketplaces. On Rozetka titles, articles and packs differ, so they wait in "Зв'язати товари".
+const listings = app.get(ListingIngestService);
+for (const [i, p] of catalog.entries()) {
+  await listings.ingest(
+    { id: shops[i % 2]!.id, organizationId: org.id },
+    { externalId: String(900 + i), externalSku: p.sku, title: p.name, price: p.price, currency: 'UAH', quantity: p.stock, status: 'ACTIVE', externalStatus: 'on_display', url: null, imageUrl: null },
+  );
+}
+const onRozetka = [
+  { id: 344000001, name: 'Чехол для Apple iPhone 15 черный матовый', article: 'A-1001', price: 449, commission: 20, stock: 80 },
+  { id: 344000002, name: 'Захисне скло для iPhone 15, набір 3 шт', article: 'A-1002', price: 599, commission: 20, stock: 60 },
+  { id: 344000003, name: 'Зарядка швидка GaN 65 Вт біла', article: 'ROZ-CHG-65W-GAN', price: 1199, commission: 12, stock: 40 },
+  { id: 344000004, name: 'Кабель Type-C (USB-C) 2 м, 100 Вт', article: 'A-1004', price: 299, commission: 18, stock: 50 },
+  { id: 344000005, name: 'Тримач для телефону в авто', article: 'A-1005', price: 349, commission: 18, stock: 12 },
+];
+for (const g of onRozetka) {
+  const listing = mapRozetkaGoods({
+    rz_item_id: g.id, price_offer_id: g.article, item_id: g.id, name: g.name, url: null, article: g.article, price: g.price, commission_percent: g.commission,
+    photo_preview: null, rz_sell_status: 3, available: 1, upload_status_title: 'Активний', stock_quantity: g.stock,
+  });
+  await listings.ingest({ id: rozetka.id, organizationId: org.id }, listing!);
+}
+const preset = await prisma.pricePreset.create({ data: { organizationId: org.id, name: 'Комісія в ціні, на 9', coverCommission: true, rounding: 'NINE', stockBuffer: 2 } });
+await prisma.shop.update({ where: { id: rozetka.id }, data: { presetId: preset.id } });
 
 const people = [
   ['Петренко', 'Іван', '+380671234567'],
@@ -85,6 +113,21 @@ for (let d = 29; d >= 0; d--) {
     };
     await ingest.ingest({ id: shop.id, organizationId: org.id }, mapPromOrder(order));
   }
+}
+
+const kyiv = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Europe/Kyiv' });
+for (const [i, g] of onRozetka.slice(0, 3).entries()) {
+  const [last, first, phone] = people[i]!;
+  const at = kyiv(new Date(Date.now() - (i + 1) * 3_600_000));
+  const cost = (g.price * (i + 1)).toFixed(2);
+  await ingest.ingest(
+    { id: rozetka.id, organizationId: org.id },
+    mapRozetkaOrder({
+      id: 890_000_001 + i, created: at, changed: at, amount: cost, cost, status: i === 0 ? 1 : 26, status_group: 1, user_phone: phone, user_title: { full_name: `${last} ${first}` },
+      delivery: { delivery_service_name: 'Нова Пошта', city: { name_ua: 'Львів' }, place_number: '7', cost: '0' }, payment_type_name: 'Оплата під час отримання',
+      purchases: [{ id: i + 1, item_id: g.id, item_name: g.name, price: g.price.toFixed(2), cost, quantity: i + 1, status: 1, item: { article: g.article } }],
+    }),
+  );
 }
 
 const chats = app.get(ConversationIngestService);

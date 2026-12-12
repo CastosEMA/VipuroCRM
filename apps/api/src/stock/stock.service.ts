@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService, type Tx } from '../database/prisma.service.js';
 import type { OrderStatus } from '../generated/prisma/enums.js';
-import { reconcileLine } from './stock.rules.js';
+import { RESERVING, reconcileLine } from './stock.rules.js';
 
 @Injectable()
 export class StockService {
@@ -15,13 +15,20 @@ export class StockService {
   async reconcileOrder(tx: Tx, orderId: string, opts: { status?: OrderStatus; zeroLines?: boolean; userId?: string | null } = {}) {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      select: { id: true, organizationId: true, status: true, items: { select: { id: true, productId: true, quantity: true, reservedQty: true, shippedQty: true } } },
+      select: {
+        id: true,
+        organizationId: true,
+        status: true,
+        stockTracked: true,
+        items: { select: { id: true, productId: true, quantity: true, packSize: true, reservedQty: true, shippedQty: true } },
+      },
     });
+    if (!order.stockTracked) return;
     const status = opts.status ?? order.status;
 
     for (const item of order.items) {
       if (!item.productId) continue;
-      const { next, deltas } = reconcileLine(opts.zeroLines ? 'CANCELED' : status, item);
+      const { next, deltas } = reconcileLine(opts.zeroLines ? 'CANCELED' : status, { ...item, quantity: item.quantity * item.packSize });
       // CANCELED gives reserved=0, shipped=0: exactly "undo everything" for removed lines.
       if (deltas.length === 0) continue;
       const deltaReserved = deltas.reduce((s, d) => s + d.deltaReserved, 0);
@@ -43,6 +50,23 @@ export class StockService {
       });
       await tx.orderItem.update({ where: { id: item.id }, data: next });
     }
+  }
+
+  /**
+   * A listing was linked, relinked or unlinked: move the reservations of its
+   * still-open orders to the new product. Shipped orders keep what they took.
+   */
+  async relinkListing(tx: Tx, listing: { shopId: string; externalId: string }, link: { productId: string | null; packSize: number }, userId: string) {
+    const orders = await tx.order.findMany({
+      where: { shopId: listing.shopId, status: { in: [...RESERVING] }, stockTracked: true, items: { some: { externalId: listing.externalId } } },
+      select: { id: true },
+    });
+    for (const { id } of orders) {
+      await this.reconcileOrder(tx, id, { zeroLines: true, userId });
+      await tx.orderItem.updateMany({ where: { orderId: id, externalId: listing.externalId }, data: link });
+      await this.reconcileOrder(tx, id, { userId });
+    }
+    return orders.length;
   }
 
   /** Manual correction (inventory count, receipt of goods). */
