@@ -11,7 +11,7 @@ import { AuthService } from '../src/auth/auth.service.js';
 import { validateEnv } from '../src/config/env.js';
 import { CryptoService } from '../src/crypto/crypto.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
-import { mapPromOrder, mapPromRoom } from '../src/marketplaces/prom/prom.mapper.js';
+import { mapPromOrder, mapPromProduct, mapPromRoom } from '../src/marketplaces/prom/prom.mapper.js';
 import { mapRozetkaGoods, mapRozetkaOrder } from '../src/marketplaces/rozetka/rozetka.mapper.js';
 import type { PromChatMessage, PromOrder } from '../src/marketplaces/prom/prom.types.js';
 import { ConversationIngestService } from '../src/sync/conversation-ingest.service.js';
@@ -75,6 +75,39 @@ for (const g of onRozetka) {
   });
   await listings.ingest({ id: rozetka.id, organizationId: org.id }, listing!);
 }
+
+// One pair of socks, two sizes, told differently on each marketplace.
+const svg = (color: string) => `https://placehold.co/300x300/${color}/fff/png`;
+const socks = [
+  { sku: 'SOCK-39', size: '39–42', stock: 34 },
+  { sku: 'SOCK-43', size: '43–46', stock: 2 },
+];
+for (const [i, s] of socks.entries()) {
+  await prisma.product.create({
+    data: { organizationId: org.id, sku: s.sku, name: `Шкарпетки теплі ${s.size}`, price: 12900, cost: 4500, stockOnHand: s.stock, description: 'Теплі зимові шкарпетки.\nСклад: бавовна 80%, поліамід 17%, еластан 3%.' },
+  });
+  await listings.ingest(
+    { id: shops[0]!.id, organizationId: org.id },
+    mapPromProduct({
+      id: 950 + i, external_id: s.sku, sku: s.sku, name: `Шкарпетки чоловічі теплі зимові ${s.size}`, name_multilang: { uk: `Шкарпетки чоловічі теплі зимові ${s.size} махрові високі`, ru: `Носки мужские теплые зимние ${s.size}` },
+      description_multilang: { uk: '<h2>Теплі шкарпетки на зиму</h2><p>Махрова стопа, висока резинка, <b>не тиснуть</b>.</p><ul><li>бавовна 80%</li><li>щільні, не протираються</li></ul><p>Відправка в день замовлення!</p>', ru: '<p>Махровая стопа, высокая резинка.</p>' },
+      keywords: i ? null : 'шкарпетки теплі, зимові шкарпетки, махрові шкарпетки', category: { id: 1, caption: 'Шкарпетки чоловічі' }, variation_group_id: 7001,
+      presence: 'available', in_stock: true, price: 129, currency: 'UAH', main_image: svg('475569'), images: [{ url: svg('475569') }, { url: svg('0f766e') }], status: 'on_display', quantity_in_stock: s.stock,
+    }),
+  );
+  const onRz = mapRozetkaGoods({
+    rz_item_id: 344000010 + i, price_offer_id: s.sku, item_id: 10 + i, name: 'Носки', name_ua: `Шкарпетки махрові Vipuro Winter ${s.size} Чорні`, name_ru: `Носки махровые Vipuro Winter ${s.size} Черные`, url: null, article: s.sku, price: 149, commission_percent: 20,
+    description_ua: '<p>Чоловічі махрові шкарпетки Vipuro Winter для холодної пори року. Анатомічна пʼята та плоский шов.</p>', description: null, rz_category: { title: 'Носки', title_ua: 'Чоловічі шкарпетки' }, rz_group_id: 8001, non_editable_fields: ['name_ua'],
+    photo: [svg('1e293b')], photo_preview: null, rz_sell_status: 3, available: 1, upload_status_title: 'Активний', stock_quantity: s.stock,
+  })!;
+  await listings.ingest({ id: rozetka.id, organizationId: org.id }, onRz);
+  const l = await prisma.listing.findFirstOrThrow({ where: { shopId: rozetka.id, externalId: onRz.externalId } });
+  await prisma.listingContent.update({
+    where: { listingId: l.id },
+    data: { attributesAt: new Date(), attributes: [{ id: '1', title: 'Розмір', value: s.size, unit: null }, { id: '2', title: 'Матеріал', value: 'Бавовна, Поліамід, Еластан', unit: null }, { id: '3', title: 'Сезон', value: 'Зима', unit: null }] },
+  });
+}
+
 const preset = await prisma.pricePreset.create({ data: { organizationId: org.id, name: 'Комісія в ціні, на 9', coverCommission: true, rounding: 'NINE', stockBuffer: 2 } });
 await prisma.shop.update({ where: { id: rozetka.id }, data: { presetId: preset.id } });
 

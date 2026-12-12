@@ -33,12 +33,14 @@ export class ListingIngestService {
       imageUrl: l.imageUrl,
       productId,
       ...(l.commissionBp !== undefined ? { commissionBp: l.commissionBp } : {}),
+      ...(l.variantGroup !== undefined ? { variantGroup: l.variantGroup } : {}),
       syncedAt: new Date(),
     };
+    const content = l.content && { ...l.content, organizationId: shop.organizationId };
     await this.prisma.listing.upsert({
       where: { shopId_externalId: { shopId: shop.id, externalId: l.externalId } },
-      create: { ...data, organizationId: shop.organizationId, shopId: shop.id, externalId: l.externalId },
-      update: data,
+      create: { ...data, organizationId: shop.organizationId, shopId: shop.id, externalId: l.externalId, ...(content ? { content: { create: content } } : {}) },
+      update: { ...data, ...(content ? { content: { upsert: { create: content, update: content } } } : {}) },
     });
     return existing ? 'updated' : 'created';
   }

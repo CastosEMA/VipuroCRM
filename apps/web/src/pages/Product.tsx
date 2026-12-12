@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { Storefronts } from '../components/Storefronts';
+import { Variants } from '../components/Variants';
 import { Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -35,6 +37,7 @@ export function ProductPage() {
         <Stat label="Собівартість" value={p.cost ? fmtMoney(p.cost, true) : 'не вказано'} hint={p.cost ? undefined : 'Без неї прибуток не порахувати'} />
         <Stat label="Оголошень" value={String(p.offers.length)} />
       </div>
+      <Variants key={p.id} product={p} canEdit={canEdit} />
       <div className="card mb-5 overflow-x-auto">
         <div className="border-b border-slate-100 px-5 py-3 font-medium">Як цей товар продається</div>
         {!p.offers.length ? (
@@ -63,6 +66,7 @@ export function ProductPage() {
           </table>
         )}
       </div>
+      {p.storefronts.length > 0 && <Storefronts key={`s-${p.id}`} product={p} canEdit={canEdit} />}
       <div className="card">
         <div className="border-b border-slate-100 px-5 py-3 font-medium">Рух товару</div>
         {!p.movements.length ? <div className="px-5 py-4 text-sm text-slate-500">Ще нічого не було.</div> : (
@@ -102,9 +106,9 @@ function useSaved(onClose: () => void) {
 }
 
 function EditProduct({ product: p, onClose }: { product: ProductDetail; onClose: () => void }) {
-  const [f, setF] = useState({ name: p.name, sku: p.sku, price: String(p.price / 100), cost: String(p.cost / 100) });
+  const [f, setF] = useState({ name: p.name, sku: p.sku, price: String(p.price / 100), cost: String(p.cost / 100), description: p.description ?? '' });
   const onSuccess = useSaved(onClose);
-  const m = useMutation({ mutationFn: () => api(`/products/${p.id}`, { method: 'PATCH', body: { name: f.name, sku: f.sku, price: parseMoney(f.price), cost: parseMoney(f.cost) } }), onSuccess });
+  const m = useMutation({ mutationFn: () => api(`/products/${p.id}`, { method: 'PATCH', body: { name: f.name, sku: f.sku, price: parseMoney(f.price), cost: parseMoney(f.cost), description: f.description.trim() } }), onSuccess });
   return (
     <Modal open onClose={onClose} title="Товар" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={!f.name.trim() || !f.sku.trim() || m.isPending} onClick={() => m.mutate()}>Зберегти</button></>}>
       <div className="space-y-3">
@@ -114,6 +118,7 @@ function EditProduct({ product: p, onClose }: { product: ProductDetail; onClose:
           <Field label="Ціна, ₴"><input className="input" inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
           <Field label="Собівартість, ₴"><input className="input" inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} /></Field>
         </div>
+        <Field label="Опис" hint="Основний опис у CRM. На маркетплейси він поки не відправляється."><textarea className="input min-h-32" maxLength={50_000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
         <ErrorNote error={m.error} />
       </div>
     </Modal>

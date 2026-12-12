@@ -4,6 +4,7 @@ import { kyivDay, parseKyivDateTime } from '../../common/kyiv-time.js';
 import type { OrderStatus } from '../../generated/prisma/enums.js';
 import { type HttpClientOptions, type HttpRequest, requestJson } from '../http.js';
 import {
+  type ListingAttribute,
   type ListingUpdate,
   type ListingUpdateResult,
   type MarketplaceAdapter,
@@ -14,8 +15,8 @@ import {
   type NormalizedOrder,
   type StatusChangeOptions,
 } from '../marketplace.types.js';
-import { ROZETKA_CANCEL_REASONS, mapRozetkaChat, mapRozetkaGoods, mapRozetkaOrder, mapRozetkaStatus } from './rozetka.mapper.js';
-import type { RozetkaChat, RozetkaCredentials, RozetkaGoods, RozetkaMeta, RozetkaOrder } from './rozetka.types.js';
+import { ROZETKA_CANCEL_REASONS, mapRozetkaChat, mapRozetkaGoods, mapRozetkaOrder, mapRozetkaParams, mapRozetkaStatus } from './rozetka.mapper.js';
+import type { RozetkaChat, RozetkaCredentials, RozetkaGoods, RozetkaMeta, RozetkaOrder, RozetkaParam } from './rozetka.types.js';
 
 const BASE = 'https://api-seller.rozetka.com.ua';
 const ORDER_EXPAND = 'user,delivery,purchases,payment_type_name,status_payment';
@@ -47,7 +48,7 @@ interface Envelope<T> {
 @Injectable()
 export class RozetkaAdapter implements MarketplaceAdapter<RozetkaCredentials> {
   readonly marketplace = 'ROZETKA' as const;
-  readonly capabilities = { orders: true, orderStatusPush: true, tracking: true, conversations: true, listings: true, listingsPush: true };
+  readonly capabilities = { orders: true, orderStatusPush: true, tracking: true, conversations: true, listings: true, listingsPush: true, listingAttributes: true };
   readonly credentialsSchema = z.object({ apiToken: z.string().trim().min(20, 'Rozetka API token looks too short').max(2000) });
   readonly pushableStatuses: readonly OrderStatus[] = ['CONFIRMED', 'PAID', 'SHIPPED', 'DELIVERED', 'COMPLETED', 'CANCELED', 'RETURNED'];
   readonly cancelReasons = ROZETKA_CANCEL_REASONS;
@@ -176,7 +177,7 @@ export class RozetkaAdapter implements MarketplaceAdapter<RozetkaCredentials> {
   async *fetchListings(creds: RozetkaCredentials): AsyncIterable<NormalizedListing> {
     let seen = 0;
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const res = await this.call<{ items?: RozetkaGoods[]; count?: number; _meta?: RozetkaMeta }>(creds, 'GET', '/goods/all', { page, pageSize: GOODS_PAGE });
+      const res = await this.call<{ items?: RozetkaGoods[]; count?: number; _meta?: RozetkaMeta }>(creds, 'GET', '/goods/all', { page, pageSize: GOODS_PAGE, expand: 'description,description_ua' });
       const items = res?.items ?? [];
       for (const g of items) {
         const listing = mapRozetkaGoods(g);
@@ -185,6 +186,15 @@ export class RozetkaAdapter implements MarketplaceAdapter<RozetkaCredentials> {
       seen += items.length;
       if (!items.length || seen >= (res._meta?.totalCount ?? res.count ?? seen)) return;
     }
+  }
+
+  async fetchListingAttributes(creds: RozetkaCredentials, externalId: string): Promise<ListingAttribute[]> {
+    type Details = { params?: RozetkaParam[] | null };
+    // The docs describe `item` as an object, while their example shows an array.
+    const res = await this.call<{ item?: Details | Details[] }>(creds, 'GET', '/goods/details', { rz_item_id: externalId });
+    const item = Array.isArray(res?.item) ? res.item[0] : res?.item;
+    if (!item) throw new MarketplaceError('Rozetka не знайшла цей товар', 404);
+    return mapRozetkaParams(item.params ?? []);
   }
 
   async updateListings(creds: RozetkaCredentials, updates: ListingUpdate[]): Promise<ListingUpdateResult> {

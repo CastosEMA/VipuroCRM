@@ -12,6 +12,7 @@ A multi-tenant CRM for sellers on Ukrainian marketplaces (Prom, Rozetka, OLX). O
 | **Stock** | One SKU catalog per organization. Stock is reserved for open orders, deducted on shipment and returned on cancel or return. Every change is a row in the StockMovement ledger. Recalculation is idempotent. |
 | **Linking** | One catalog product can have many listings with different titles, SKUs and pack sizes. The CRM suggests pairs and a person confirms them. Open orders reserve stock in catalog units. |
 | **Price presets** | Rules per shop or listing: markup or target margin, commission covered by the price, rounding, stock buffer. Changes are previewed with the profit per sale and sent only after confirmation. Automatic stock push is opt-in per shop. |
+| **Variants and storefronts** | Sizes and colours of one product are grouped, each with its own SKU and stock. The product page shows the title, description, photos and characteristics from every marketplace side by side and flags gaps (no Ukrainian text, title too long, no photos). Read-only: texts are not sent to marketplaces yet. |
 | **Chats** | Marketplace messages in one inbox, with unread counts and replies. A reply is sent with PENDING status and becomes SENT or FAILED. |
 | **Customers** | Customers are de-duplicated by phone number (E.164) across all shops, with LTV and order history. |
 | **Shops** | Marketplace tokens are encrypted with AES-256-GCM. Each shop has its own sync settings. A bad token puts the shop into the `AUTH_ERROR` state. |

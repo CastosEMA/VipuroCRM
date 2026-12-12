@@ -107,9 +107,25 @@ export interface RozetkaGoods {
   price: number | null;
   commission_percent: number | string | null;
   photo_preview?: string[] | null;
+  photo?: string[] | null;
+  name_ru?: string | null;
+  description?: string | null;
+  description_ua?: string | null;
+  rz_category?: { title: string | null; title_ua: string | null } | null;
+  rz_group_id?: number | null;
+  non_editable_fields?: string[] | null;
   rz_sell_status: number | null;
   /** 0 out of stock, 1 in stock, 2 removed from the price list */
   available: number;
   upload_status_title?: string | null;
   stock_quantity: number | null;
+}
+
+export interface RozetkaParam {
+  id: number;
+  title: string | null;
+  /** List types: [{ id, value }]; the rest: a plain value. */
+  value?: { value: string | number | null }[] | string | number | boolean | null;
+  value_ua?: string | null;
+  unit?: string | null;
 }

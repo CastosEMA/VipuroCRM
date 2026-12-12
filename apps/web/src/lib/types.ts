@@ -156,6 +156,8 @@ export interface Product {
   stockReserved: number;
   available: number;
   isArchived: boolean;
+  options?: Record<string, string>;
+  group?: { name: string; axes: string[] } | null;
   _count?: { listings: number };
 }
 
@@ -219,7 +221,35 @@ export interface PricePreset {
   _count?: { shops: number; listings: number };
 }
 
-export interface ProductDetail extends Product {
+export type ContentIssue = 'NO_TITLE_UK' | 'NO_DESCRIPTION_UK' | 'TITLE_TOO_LONG' | 'NO_IMAGES' | 'TOO_MANY_IMAGES' | 'NO_KEYWORDS';
+
+/** Texts and photos of one listing as they are on the marketplace. */
+export interface Storefront {
+  listingId: string;
+  shop: ShopRef;
+  title: string;
+  url: string | null;
+  canLoadAttributes: boolean;
+  limits: { title: number | null; images: number | null; keywords: boolean };
+  content: {
+    titleUk: string | null;
+    titleRu: string | null;
+    descriptionUk: string | null;
+    descriptionRu: string | null;
+    keywords: string | null;
+    category: string | null;
+    images: string[];
+    lockedFields: string[];
+    attributes: { id: string; title: string; value: string; unit: string | null }[] | null;
+    attributesAt: string | null;
+    issues: ContentIssue[];
+  } | null;
+}
+
+export interface ProductDetail extends Omit<Product, 'group'> {
+  group: { id: string; name: string; axes: string[]; variants: { id: string; sku: string; name: string; price: number; options: Record<string, string>; available: number }[] } | null;
+  groupSuggestion: { id: string; sku: string; name: string }[];
+  storefronts: Storefront[];
   offers: Offer[];
   movements: { id: string; reason: string; deltaOnHand: number; deltaReserved: number; orderId: string | null; note: string | null; createdAt: string }[];
 }

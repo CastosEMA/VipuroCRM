@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { OrderStatus } from '../../generated/prisma/enums.js';
 import { type HttpClientOptions, requestJson } from '../http.js';
 import {
+  type ListingAttribute,
   type ListingUpdate,
   type ListingUpdateResult,
   type MarketplaceAdapter,
@@ -35,7 +36,7 @@ const TRACKING_PROVIDERS = new Set(['nova_poshta', 'ukrposhta', 'meest']);
 @Injectable()
 export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
   readonly marketplace = 'PROM' as const;
-  readonly capabilities = { orders: true, orderStatusPush: true, tracking: true, conversations: true, listings: true, listingsPush: true };
+  readonly capabilities = { orders: true, orderStatusPush: true, tracking: true, conversations: true, listings: true, listingsPush: true, listingAttributes: false };
   readonly credentialsSchema = z.object({ apiToken: z.string().trim().min(20, 'Prom API token looks too short').max(500) });
   readonly pushableStatuses: readonly OrderStatus[] = ['CONFIRMED', 'PAID', 'SHIPPED', 'DELIVERED', 'COMPLETED', 'CANCELED', 'RETURNED'];
   readonly cancelReasons = PROM_CANCEL_REASONS;
@@ -141,6 +142,10 @@ export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
       if (lastId !== undefined && minId - 1 >= lastId) return;
       lastId = minId - 1;
     }
+  }
+
+  async fetchListingAttributes(): Promise<ListingAttribute[]> {
+    throw new MarketplaceUnsupportedError('listing attributes');
   }
 
   async updateListings(creds: PromCredentials, updates: ListingUpdate[]): Promise<ListingUpdateResult> {

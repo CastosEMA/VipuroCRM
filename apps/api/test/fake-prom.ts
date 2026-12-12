@@ -1,6 +1,6 @@
 import { PromAdapter } from '../src/marketplaces/prom/prom.adapter.js';
 import { RozetkaAdapter } from '../src/marketplaces/rozetka/rozetka.adapter.js';
-import type { ListingUpdate, NormalizedConversation, NormalizedListing, NormalizedOrder } from '../src/marketplaces/marketplace.types.js';
+import type { ListingAttribute, ListingUpdate, NormalizedConversation, NormalizedListing, NormalizedOrder } from '../src/marketplaces/marketplace.types.js';
 import type { OrderStatus } from '../src/generated/prisma/enums.js';
 import { MarketplaceAuthError } from '../src/marketplaces/marketplace.types.js';
 
@@ -59,6 +59,12 @@ export class FakeRozetkaAdapter extends RozetkaAdapter {
   listings: NormalizedListing[] = [];
   updates: ListingUpdate[] = [];
   refuse: Record<string, string> = {};
+  attributes: ListingAttribute[] | Error = [];
+
+  override async fetchListingAttributes() {
+    if (this.attributes instanceof Error) throw this.attributes;
+    return this.attributes;
+  }
 
   override async testConnection() {
     return {};

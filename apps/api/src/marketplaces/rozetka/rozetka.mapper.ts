@@ -1,8 +1,8 @@
 import { parseKyivDateTime } from '../../common/kyiv-time.js';
 import { toMinor } from '../../common/money.js';
 import type { ListingStatus, OrderStatus, PaymentStatus } from '../../generated/prisma/enums.js';
-import type { NormalizedConversation, NormalizedListing, NormalizedMessage, NormalizedOrder } from '../marketplace.types.js';
-import type { RozetkaChat, RozetkaGoods, RozetkaMessage, RozetkaOrder, RozetkaPerson } from './rozetka.types.js';
+import type { ListingAttribute, NormalizedConversation, NormalizedListing, NormalizedMessage, NormalizedOrder } from '../marketplace.types.js';
+import type { RozetkaChat, RozetkaGoods, RozetkaMessage, RozetkaOrder, RozetkaParam, RozetkaPerson } from './rozetka.types.js';
 
 // ── Statuses ──
 const ids = (status: OrderStatus, list: number[]) => list.map((id) => [id, status] as const);
@@ -178,5 +178,28 @@ export function mapRozetkaGoods(g: RozetkaGoods): NormalizedListing | null {
     url: g.url || null,
     imageUrl: image?.startsWith('https://') ? image : null,
     commissionBp: Number.isFinite(commission) ? Math.round(commission * 100) : null,
+    variantGroup: g.rz_group_id ? String(g.rz_group_id) : null,
+    content: {
+      titleUk: g.name_ua || null,
+      titleRu: g.name_ru || null,
+      descriptionUk: g.description_ua || null,
+      descriptionRu: g.description || null,
+      keywords: null,
+      category: g.rz_category?.title_ua || g.rz_category?.title || null,
+      images: [...new Set((g.photo?.length ? g.photo : (g.photo_preview ?? [])).filter((u) => u?.startsWith('https://')))],
+      lockedFields: g.non_editable_fields ?? [],
+    },
   };
+}
+
+export function mapRozetkaParams(params: RozetkaParam[]): ListingAttribute[] {
+  return params.flatMap((p) => {
+    const raw = p.value_ua || p.value;
+    const value = Array.isArray(raw)
+      ? raw.map((v) => v.value).filter((v) => v !== null && v !== undefined && v !== '').join(', ')
+      : typeof raw === 'boolean'
+        ? raw ? 'так' : 'ні'
+        : String(raw ?? '').trim();
+    return value && p.title ? [{ id: String(p.id), title: p.title, value, unit: p.unit || null }] : [];
+  });
 }

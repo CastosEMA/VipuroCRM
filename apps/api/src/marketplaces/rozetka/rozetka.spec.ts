@@ -88,6 +88,16 @@ describe('Rozetka mapper', () => {
     expect(mapRozetkaGoods(goods({ rz_item_id: null }))).toBeNull();
   });
 
+  it('keeps both languages, real photos and locked fields', () => {
+    const l = mapRozetkaGoods(
+      goods({ name_ru: 'Фильтр', description: '<p>Ру</p>', description_ua: '<p>Укр</p>', photo: ['https://content.rozetka.com.ua/1.jpg', 'http://localhost/x.svg'], rz_group_id: 77, non_editable_fields: ['name'] }),
+    )!;
+    expect(l.variantGroup).toBe('77');
+    expect(l.content).toEqual({
+      titleUk: 'Фільтр', titleRu: 'Фильтр', descriptionUk: '<p>Укр</p>', descriptionRu: '<p>Ру</p>', keywords: null, category: null, images: ['https://content.rozetka.com.ua/1.jpg'], lockedFields: ['name'],
+    });
+  });
+
   it('tells buyer, seller and automatic chat messages apart', () => {
     const chat: RozetkaChat = {
       id: 205506, created: '2026-12-01 10:00:00', updated: '2026-12-01 11:00:00', subject: 'Питання', user_id: 42, user_fio: 'Людмила Гром', order_id: 1, item_id: null, read_market: '2026-12-01 10:30:00.298054',
@@ -159,6 +169,26 @@ describe('Rozetka adapter', () => {
     expect(res).toEqual({ ok: ['1'], errors: { '2': 'Ціна нижча за мінімальну' } });
     expect(calls[0]!.body).toEqual({ isIgnoreCheck: false, items: [{ item_rz_id: 1, price: 450, stock_quantity: 3 }, { item_rz_id: 2, price: 1 }] });
     expect(calls[1]!.body.items).toHaveLength(1);
+  });
+
+  it('reads characteristics of every type and drops empty ones', async () => {
+    const params = [
+      { id: 1, title: 'Розмір', value: [{ id: 5, value: '39' }, { id: 6, value: '42' }], unit: '' },
+      { id: 2, title: 'Вага', value: 1.3, unit: 'кг' },
+      { id: 3, title: 'Новинка', value: false },
+      { id: 4, title: 'Матеріал', value: 'Хлопок', value_ua: 'Бавовна' },
+      { id: 5, title: 'Порожня', value: null },
+    ];
+    const { adapter, calls } = adapterWith(ok({ item: [{ params }] }), ok({ item: { params: [] } }));
+    const creds = { apiToken: 't' };
+    expect(await adapter.fetchListingAttributes(creds, '344')).toEqual([
+      { id: '1', title: 'Розмір', value: '39, 42', unit: null },
+      { id: '2', title: 'Вага', value: '1.3', unit: 'кг' },
+      { id: '3', title: 'Новинка', value: 'ні', unit: null },
+      { id: '4', title: 'Матеріал', value: 'Бавовна', unit: null },
+    ]);
+    expect(calls[0]!.url.searchParams.get('rz_item_id')).toBe('344');
+    expect(await adapter.fetchListingAttributes(creds, '344')).toEqual([]);
   });
 
   it('reads chats through search, which does not mark them as read', async () => {

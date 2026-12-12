@@ -77,6 +77,28 @@ export interface NormalizedListing {
   imageUrl: string | null;
   /** Commission in basis points, when the marketplace reports it per listing. */
   commissionBp?: number | null;
+  /** Same value for listings the marketplace treats as variants of one product. */
+  variantGroup?: string | null;
+  content?: NormalizedContent;
+}
+
+/** Texts and photos of a listing. Descriptions are untrusted HTML. */
+export interface NormalizedContent {
+  titleUk: string | null;
+  titleRu: string | null;
+  descriptionUk: string | null;
+  descriptionRu: string | null;
+  keywords: string | null;
+  category: string | null;
+  images: string[];
+  lockedFields: string[];
+}
+
+export interface ListingAttribute {
+  id: string;
+  title: string;
+  value: string;
+  unit: string | null;
 }
 
 /** Price (minor units) and/or quantity to set on a published listing. */
@@ -106,6 +128,8 @@ export interface AdapterCapabilities {
   listings: boolean;
   /** Can change price and quantity of published listings. */
   listingsPush: boolean;
+  /** Characteristics of a listing can be read. */
+  listingAttributes: boolean;
 }
 
 export interface MarketplaceAdapter<C = unknown> {
@@ -125,6 +149,7 @@ export interface MarketplaceAdapter<C = unknown> {
   fetchConversations(creds: C, opts: { since?: Date }): AsyncIterable<NormalizedConversation>;
   sendMessage(creds: C, conversation: { externalId: string; externalUserId: string | null }, body: string): Promise<{ externalId: string }>;
   fetchListings(creds: C, opts: { modifiedSince?: Date }): AsyncIterable<NormalizedListing>;
+  fetchListingAttributes(creds: C, externalId: string): Promise<ListingAttribute[]>;
   updateListings(creds: C, updates: ListingUpdate[]): Promise<ListingUpdateResult>;
 }
 

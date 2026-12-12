@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { Auth, RequireRole } from '../auth/decorators.js';
@@ -9,6 +9,9 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PricingService } from '../pricing/pricing.service.js';
 import { StockService } from '../stock/stock.service.js';
+import { htmlToText } from './content.rules.js';
+import { ListingContentService } from './listing-content.service.js';
+import { ProductGroupsService, groupBody } from './product-groups.service.js';
 import { ProductMatcher, STRONG_SCORE } from './matching.rules.js';
 
 const listQuery = pageQuery.extend({
@@ -20,7 +23,7 @@ const money = z.number().int().min(0).max(1_000_000_000);
 const productBody = z.object({
   sku: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(300),
-  description: z.string().max(10_000).nullable().optional(),
+  description: z.string().max(50_000).nullable().optional(),
   imageUrl: z.url().nullable().optional(),
   price: money.default(0),
   cost: money.default(0),
@@ -43,6 +46,8 @@ export class ProductsService {
     private readonly stock: StockService,
     private readonly audit: AuditService,
     private readonly pricing: PricingService,
+    private readonly groups: ProductGroupsService,
+    private readonly content: ListingContentService,
   ) {}
 
   async list(organizationId: string, q: z.infer<typeof listQuery>) {
@@ -51,7 +56,7 @@ export class ProductsService {
     if (q.stock === 'out') where.stockOnHand = { lte: 0 };
     if (q.stock === 'low') where.stockOnHand = { lte: LOW_STOCK };
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.product.findMany({ where, orderBy: { name: 'asc' }, ...toSkipTake(q), include: { _count: { select: { listings: true } } } }),
+      this.prisma.product.findMany({ where, orderBy: { name: 'asc' }, ...toSkipTake(q), omit: { description: true }, include: { group: { select: { name: true, axes: true } }, _count: { select: { listings: true } } } }),
       this.prisma.product.count({ where }),
     ]);
     return { items: items.map((p) => ({ ...p, available: p.stockOnHand - p.stockReserved })), total, page: q.page, pageSize: q.pageSize };
@@ -60,8 +65,13 @@ export class ProductsService {
   async get(organizationId: string, id: string) {
     const product = await this.prisma.product.findFirst({ where: { id, organizationId } });
     if (!product) throw new NotFoundException('Product not found');
-    const [movements, offers] = await Promise.all([this.stock.movements(organizationId, id, 50), this.pricing.plan(organizationId, { productId: id })]);
-    return { ...product, available: product.stockOnHand - product.stockReserved, movements, offers };
+    const [movements, offers, storefronts, variants] = await Promise.all([
+      this.stock.movements(organizationId, id, 50),
+      this.pricing.plan(organizationId, { productId: id }),
+      this.content.forProduct(organizationId, id),
+      this.groups.forProduct(organizationId, product),
+    ]);
+    return { ...product, available: product.stockOnHand - product.stockReserved, movements, offers, storefronts, ...variants };
   }
 
   async create(auth: AuthContext, input: z.infer<typeof productBody>) {
@@ -172,7 +182,7 @@ const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organi
 
   /** Starts the catalog from what is already sold on a marketplace. */
   async createFromListings(auth: AuthContext, listingIds: string[]) {
-    const listings = await this.prisma.listing.findMany({ where: { id: { in: listingIds }, organizationId: auth.organizationId, productId: null } });
+    const listings = await this.prisma.listing.findMany({ where: { id: { in: listingIds }, organizationId: auth.organizationId, productId: null }, include: { content: { select: { descriptionUk: true, descriptionRu: true } } } });
     const skipped: { listingId: string; reason: string }[] = [];
     let created = 0;
     for (const l of listings) {
@@ -184,7 +194,7 @@ const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organi
       }
       // The marketplace quantity excludes units already held by open orders, which get reserved below.
       await this.prisma.$transaction(async (tx) => {
-        const product = await tx.product.create({ data: { organizationId: auth.organizationId, sku, name: l.title.slice(0, 300), price: l.currency === 'UAH' ? l.price : 0, imageUrl: l.imageUrl } });
+        const product = await tx.product.create({ data: { organizationId: auth.organizationId, sku, name: l.title.slice(0, 300), price: l.currency === 'UAH' ? l.price : 0, imageUrl: l.imageUrl, description: htmlToText(l.content?.descriptionUk || l.content?.descriptionRu) || null } });
         await tx.listing.update({ where: { id: l.id }, data: { productId: product.id, packSize: 1, linkLocked: true } });
         await this.stock.relinkListing(tx, l, { productId: product.id, packSize: 1 }, auth.userId);
         const { stockReserved } = await tx.product.findUniqueOrThrow({ where: { id: product.id }, select: { stockReserved: true } });
@@ -210,7 +220,11 @@ const listingsQuery = pageQuery.extend({ unlinked: z.stringbool().optional(), q:
 
 @Controller()
 export class ProductsController {
-  constructor(private readonly products: ProductsService) {}
+  constructor(
+    private readonly products: ProductsService,
+    private readonly groups: ProductGroupsService,
+    private readonly content: ListingContentService,
+  ) {}
 
   @Get('products')
   list(@Auth() auth: AuthContext, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
@@ -232,6 +246,19 @@ export class ProductsController {
   @RequireRole('MANAGER')
   update(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(updateBody)) body: z.infer<typeof updateBody>) {
     return this.products.update(auth, id, body);
+  }
+
+  @Put('products/:id/variants')
+  @RequireRole('MANAGER')
+  saveVariants(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(groupBody)) body: z.infer<typeof groupBody>) {
+    return this.groups.save(auth, id, body);
+  }
+
+  @Delete('products/:id/variants')
+  @RequireRole('MANAGER')
+  @HttpCode(204)
+  removeVariants(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.groups.dissolve(auth, id);
   }
 
   @Post('products/:id/stock')
@@ -262,6 +289,13 @@ export class ProductsController {
     return this.products.createFromListings(auth, body.listingIds);
   }
 
+  @Post('listings/:id/attributes')
+  @RequireRole('MANAGER')
+  @HttpCode(200)
+  loadAttributes(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.content.loadAttributes(auth.organizationId, id);
+  }
+
   @Patch('listings/:id')
   @RequireRole('MANAGER')
   updateListing(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(listingBody)) body: z.infer<typeof listingBody>) {
@@ -269,5 +303,5 @@ export class ProductsController {
   }
 }
 
-@Module({ controllers: [ProductsController], providers: [ProductsService] })
+@Module({ controllers: [ProductsController], providers: [ProductsService, ProductGroupsService, ListingContentService] })
 export class ProductsModule {}

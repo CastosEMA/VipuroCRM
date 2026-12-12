@@ -164,5 +164,16 @@ export function mapPromProduct(p: PromProduct): NormalizedListing {
     externalStatus: p.status,
     url: null,
     imageUrl: p.main_image || null,
+    variantGroup: p.variation_group_id ? String(p.variation_group_id) : null,
+    content: {
+      titleUk: p.name_multilang?.uk || (p.name_multilang?.ru ? null : p.name) || null,
+      titleRu: p.name_multilang?.ru || null,
+      descriptionUk: p.description_multilang?.uk || (p.description_multilang?.ru ? null : p.description) || null,
+      descriptionRu: p.description_multilang?.ru || null,
+      keywords: p.keywords || null,
+      category: p.category?.caption || null,
+      images: [...new Set([p.main_image, ...(p.images ?? []).map((i) => i.url)].filter((u): u is string => Boolean(u?.startsWith('https://'))))],
+      lockedFields: [],
+    },
   };
 }

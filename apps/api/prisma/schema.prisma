@@ -44,6 +44,7 @@ model Organization {
   customers     Customer[]
   products      Product[]
   pricePresets  PricePreset[]
+  productGroups ProductGroup[]
   orders        Order[]
   conversations Conversation[]
   auditLogs     AuditLog[]
@@ -191,12 +192,34 @@ model Product {
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  /// Set when the product is one size/colour of a ProductGroup.
+  groupId        String?      @db.Uuid
+  /// Values on the group's axes: {"Розмір": "39–42"}
+  options        Json         @default("{}")
+
+  group      ProductGroup?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
   listings   Listing[]
   orderItems OrderItem[]
   movements  StockMovement[]
 
   @@unique([organizationId, sku])
   @@index([organizationId, name])
+  @@index([groupId])
+}
+
+/// Variants of one product. Each variant is a Product with its own stock and SKU.
+model ProductGroup {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  /// What the variants differ in, in display order: ["Колір", "Розмір"]
+  axes           String[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  products       Product[]
+
+  @@index([organizationId])
 }
 
 enum PresetMode {
@@ -309,16 +332,43 @@ model Listing {
   pushedQuantity Int?
   pushError      String?
   pushedAt       DateTime?
+  /// Id the marketplace gives to a set of variants (size, colour).
+  variantGroup   String?
   syncedAt       DateTime      @default(now())
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   shop           Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
   product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
   preset         PricePreset?  @relation(fields: [presetId], references: [id], onDelete: SetNull)
+  content        ListingContent?
 
   @@unique([shopId, externalId])
   @@index([organizationId, productId])
   @@index([organizationId, externalSku])
+  @@index([shopId, variantGroup])
+}
+
+/// Texts and photos as they are on the marketplace now. Kept apart from Listing because they are large.
+model ListingContent {
+  listingId      String    @id @db.Uuid
+  organizationId String    @db.Uuid
+  titleUk        String?
+  titleRu        String?
+  /// Raw HTML from the marketplace. Never render it; see htmlToText.
+  descriptionUk  String?
+  descriptionRu  String?
+  keywords       String?
+  category       String?
+  images         String[]
+  /// Fields the marketplace does not let the seller edit.
+  lockedFields   String[]
+  /// [{ id, title, value, unit }], loaded on request.
+  attributes     Json?
+  attributesAt   DateTime?
+  updatedAt      DateTime  @updatedAt
+  listing        Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
 }
 
 // ─────────────────────────────── Orders ───────────────────────────────────

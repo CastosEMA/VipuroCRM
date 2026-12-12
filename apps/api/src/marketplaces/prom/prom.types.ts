@@ -84,6 +84,13 @@ export interface PromProduct {
   price: number | null;
   currency: string | null;
   main_image: string | null;
+  images?: { url: string }[] | null;
+  name_multilang?: Record<string, string | null> | null;
+  description?: string | null;
+  description_multilang?: Record<string, string | null> | null;
+  keywords?: string | null;
+  category?: { id: number; caption: string } | null;
+  variation_group_id?: number | null;
   status: string;
   quantity_in_stock: number | null;
 }

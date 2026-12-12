@@ -1,6 +1,6 @@
 import { PromAdapter } from './prom.adapter.js';
 import { formatPromQueryDate, mapPromMessage, mapPromOrder, mapPromProduct, parsePromDate } from './prom.mapper.js';
-import type { PromOrder } from './prom.types.js';
+import type { PromOrder, PromProduct } from './prom.types.js';
 
 export const promOrder = (over: Partial<PromOrder> = {}): PromOrder => ({
   id: 1001,
@@ -82,6 +82,21 @@ describe('Prom mapper', () => {
     });
     expect(m).toMatchObject({ externalId: '5', direction: 'INBOUND', kind: 'TEXT', isRead: false, authorName: 'Олена' });
     expect(m.sentAt.toISOString()).toBe('2026-07-01T10:00:00.000Z');
+  });
+
+  it('maps texts, photos and the variant group of a product', () => {
+    const base: PromProduct = { id: 5, external_id: null, name: 'Носки', sku: 'S', presence: 'available', in_stock: true, price: 1, currency: 'UAH', main_image: 'https://images.prom.ua/1.jpg', status: 'on_display', quantity_in_stock: 1 };
+    const full = mapPromProduct({
+      ...base, name_multilang: { uk: 'Шкарпетки', ru: 'Носки' }, description: 'Ру', description_multilang: { uk: 'Укр', ru: 'Ру' }, keywords: 'шкарпетки, носки',
+      images: [{ url: 'https://images.prom.ua/1.jpg' }, { url: 'https://images.prom.ua/2.jpg' }], variation_group_id: 321, category: { id: 1, caption: 'Шкарпетки' },
+    });
+    expect(full.variantGroup).toBe('321');
+    expect(full.content).toEqual({
+      titleUk: 'Шкарпетки', titleRu: 'Носки', descriptionUk: 'Укр', descriptionRu: 'Ру', keywords: 'шкарпетки, носки', category: 'Шкарпетки', images: ['https://images.prom.ua/1.jpg', 'https://images.prom.ua/2.jpg'], lockedFields: [],
+    });
+    // Only a Russian text exists: do not pass it off as Ukrainian.
+    expect(mapPromProduct({ ...base, name_multilang: { uk: null, ru: 'Носки' } }).content).toMatchObject({ titleUk: null, titleRu: 'Носки' });
+    expect(mapPromProduct(base).content).toMatchObject({ titleUk: 'Носки', titleRu: null });
   });
 
   it('maps product visibility to listing status', () => {

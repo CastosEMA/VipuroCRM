@@ -79,7 +79,7 @@ function Catalog() {
           <tbody>
             {list.data.items.map((p) => (
               <tr key={p.id} className="border-t border-slate-100">
-                <td className="td full"><Link to={`/products/${p.id}`} className="font-medium hover:text-brand-700 hover:underline">{p.name}</Link><div className="text-xs text-slate-500">{p.sku} · {p._count?.listings ?? 0} на маркетплейсах</div></td>
+                <td className="td full"><Link to={`/products/${p.id}`} className="font-medium hover:text-brand-700 hover:underline">{p.name}</Link><div className="text-xs text-slate-500">{p.sku}{p.group && ` · ${p.group.axes.map((a) => p.options?.[a]).join(', ')}`} · {p._count?.listings ?? 0} на маркетплейсах</div></td>
                 <td data-label="Ціна" className="td text-right tabular">{fmtMoney(p.price)}</td>
                 <td data-label="Собівартість" className="td text-right tabular text-slate-500">{fmtMoney(p.cost)}</td>
                 <td data-label="На складі" className="td text-right tabular">{p.stockOnHand}</td>
