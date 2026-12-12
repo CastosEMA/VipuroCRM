@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { Auth, RequireRole } from '../auth/decorators.js';
 import type { AuthContext } from '../auth/auth.types.js';
+import { CategoriesModule, CategoriesService } from '../categories/categories.module.js';
 import { pageQuery, toSkipTake } from '../common/pagination.js';
 import { ZodPipe } from '../common/zod.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -18,18 +19,25 @@ const listQuery = pageQuery.extend({
   q: z.string().trim().max(100).optional(),
   stock: z.enum(['all', 'low', 'out']).default('all'),
   archived: z.stringbool().default(false),
+  category: z.union([z.uuid(), z.literal('none')]).optional(),
 });
 const money = z.number().int().min(0).max(1_000_000_000);
-const productBody = z.object({
+const productFields = z.object({
   sku: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(300),
   description: z.string().max(50_000).nullable().optional(),
   imageUrl: z.url().nullable().optional(),
-  price: money.default(0),
-  cost: money.default(0),
-  stockOnHand: z.number().int().min(0).default(0),
+  price: money,
+  cost: money,
 });
-const updateBody = productBody.omit({ stockOnHand: true }).partial().extend({ isArchived: z.boolean().optional() });
+// Defaults belong to creation only: zod applies them in .partial() too, and an edit of one field would reset the price to 0.
+const productBody = productFields.extend({ price: money.default(0), cost: money.default(0), stockOnHand: z.number().int().min(0).default(0) });
+const updateBody = productFields.partial().extend({
+  isArchived: z.boolean().optional(),
+  categoryId: z.uuid().nullable().optional(),
+  /** Only when this product must not follow its category's binding. */
+  rozetkaCategory: z.object({ id: z.string().regex(/^\d{1,12}$/), name: z.string().trim().max(500).nullable().default(null) }).nullable().optional(),
+});
 const adjustBody = z.object({ delta: z.number().int().min(-100_000).max(100_000), reason: z.enum(['MANUAL_ADJUSTMENT', 'RECEIPT']), note: z.string().max(500).optional() });
 const packSize = z.number().int().min(1).max(1000);
 const linkItem = z.object({ listingId: z.uuid(), productId: z.uuid().nullable(), packSize: packSize.default(1) });
@@ -48,22 +56,24 @@ export class ProductsService {
     private readonly pricing: PricingService,
     private readonly groups: ProductGroupsService,
     private readonly content: ListingContentService,
+    private readonly categories: CategoriesService,
   ) {}
 
   async list(organizationId: string, q: z.infer<typeof listQuery>) {
     const where: Prisma.ProductWhereInput = { organizationId, isArchived: q.archived };
     if (q.q) where.OR = [{ name: { contains: q.q, mode: 'insensitive' } }, { sku: { contains: q.q, mode: 'insensitive' } }];
+    if (q.category) where.categoryId = q.category === 'none' ? null : q.category;
     if (q.stock === 'out') where.stockOnHand = { lte: 0 };
     if (q.stock === 'low') where.stockOnHand = { lte: LOW_STOCK };
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.product.findMany({ where, orderBy: { name: 'asc' }, ...toSkipTake(q), omit: { description: true }, include: { group: { select: { name: true, axes: true } }, _count: { select: { listings: true } } } }),
+      this.prisma.product.findMany({ where, orderBy: { name: 'asc' }, ...toSkipTake(q), omit: { description: true }, include: { category: { select: { id: true, name: true } }, group: { select: { name: true, axes: true } }, _count: { select: { listings: true } } } }),
       this.prisma.product.count({ where }),
     ]);
     return { items: items.map((p) => ({ ...p, available: p.stockOnHand - p.stockReserved })), total, page: q.page, pageSize: q.pageSize };
   }
 
   async get(organizationId: string, id: string) {
-    const product = await this.prisma.product.findFirst({ where: { id, organizationId } });
+    const product = await this.prisma.product.findFirst({ where: { id, organizationId }, include: { category: { select: { id: true, name: true, rozetkaId: true, rozetkaName: true } } } });
     if (!product) throw new NotFoundException('Product not found');
     const [movements, offers, storefronts, variants] = await Promise.all([
       this.stock.movements(organizationId, id, 50),
@@ -94,7 +104,13 @@ const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organi
 
   async update(auth: AuthContext, id: string, input: z.infer<typeof updateBody>) {
     await this.ensure(auth.organizationId, id);
-    const product = await this.prisma.product.update({ where: { id }, data: input });
+    const { rozetkaCategory, ...data } = input;
+    if (data.categoryId) await this.categories.ensure(auth.organizationId, data.categoryId);
+    const bound = rozetkaCategory ? await this.categories.verifyRozetka(auth.organizationId, rozetkaCategory) : rozetkaCategory;
+    const product = await this.prisma.product.update({
+      where: { id },
+      data: { ...data, ...(bound === undefined ? {} : { rozetkaCategoryId: bound?.id ?? null, rozetkaCategoryName: bound?.name ?? null }) },
+    });
     await this.audit.record(auth, { action: 'product.updated', entityType: 'Product', entityId: id, data: input as Prisma.InputJsonValue });
     return product;
   }
@@ -303,5 +319,5 @@ export class ProductsController {
   }
 }
 
-@Module({ controllers: [ProductsController], providers: [ProductsService, ProductGroupsService, ListingContentService] })
+@Module({ imports: [CategoriesModule], controllers: [ProductsController], providers: [ProductsService, ProductGroupsService, ListingContentService] })
 export class ProductsModule {}

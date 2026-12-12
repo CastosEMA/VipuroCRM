@@ -4,6 +4,7 @@ import { kyivDay, parseKyivDateTime } from '../../common/kyiv-time.js';
 import type { OrderStatus } from '../../generated/prisma/enums.js';
 import { type HttpClientOptions, type HttpRequest, requestJson } from '../http.js';
 import {
+  type ExternalCategory,
   type ListingAttribute,
   type ListingUpdate,
   type ListingUpdateResult,
@@ -15,8 +16,8 @@ import {
   type NormalizedOrder,
   type StatusChangeOptions,
 } from '../marketplace.types.js';
-import { ROZETKA_CANCEL_REASONS, mapRozetkaChat, mapRozetkaGoods, mapRozetkaOrder, mapRozetkaParams, mapRozetkaStatus } from './rozetka.mapper.js';
-import type { RozetkaChat, RozetkaCredentials, RozetkaGoods, RozetkaMeta, RozetkaOrder, RozetkaParam } from './rozetka.types.js';
+import { ROZETKA_CANCEL_REASONS, mapRozetkaChat, mapRozetkaGoods, mapRozetkaCategory, mapRozetkaOrder, mapRozetkaParams, mapRozetkaStatus } from './rozetka.mapper.js';
+import type { RozetkaChat, RozetkaCredentials, RozetkaGoods, RozetkaCategory, RozetkaMeta, RozetkaOrder, RozetkaParam } from './rozetka.types.js';
 
 const BASE = 'https://api-seller.rozetka.com.ua';
 const ORDER_EXPAND = 'user,delivery,purchases,payment_type_name,status_payment';
@@ -186,6 +187,11 @@ export class RozetkaAdapter implements MarketplaceAdapter<RozetkaCredentials> {
       seen += items.length;
       if (!items.length || seen >= (res._meta?.totalCount ?? res.count ?? seen)) return;
     }
+  }
+
+  async findCategories(creds: RozetkaCredentials, query: { id?: string; name?: string }): Promise<ExternalCategory[]> {
+    const res = await this.call<{ marketCategorys?: RozetkaCategory[] }>(creds, 'GET', '/market-categories/get-categories-by-parent', { ...query, expand: 'parents,children' });
+    return (res?.marketCategorys ?? []).map(mapRozetkaCategory);
   }
 
   async fetchListingAttributes(creds: RozetkaCredentials, externalId: string): Promise<ListingAttribute[]> {

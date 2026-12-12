@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { Boxes, Link2, PackagePlus, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { Categories, useCategories } from '../components/Categories';
 import { LinkSuggestions } from '../components/LinkSuggestions';
 import { Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, Pagination, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -12,6 +13,7 @@ import type { Listing, Page, Product } from '../lib/types';
 
 const TABS = [
   { id: 'catalog', label: 'Каталог' },
+  { id: 'categories', label: 'Категорії' },
   { id: 'listings', label: 'На маркетплейсах' },
   { id: 'match', label: 'Зв\'язати товари' },
 ] as const;
@@ -33,25 +35,29 @@ export function ProductsPage() {
           </button>
         ))}
       </div>
-      {tab === 'catalog' ? <Catalog /> : tab === 'listings' ? <Listings /> : <LinkSuggestions />}
+      {tab === 'catalog' ? <Catalog /> : tab === 'categories' ? <Categories /> : tab === 'listings' ? <Listings /> : <LinkSuggestions />}
     </>
   );
 }
 
 function Catalog() {
   const { role } = useAuth();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const category = params.get('category') ?? '';
+  const categories = useCategories();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [stock, setStock] = useState(params.get('stock') ?? 'all');
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [adjusting, setAdjusting] = useState<Product | null>(null);
   const list = useQuery({
-    queryKey: ['products', q, stock, page],
-    queryFn: () => api<Page<Product>>('/products', { query: { q, stock, page, pageSize: 50 } }),
+    queryKey: ['products', q, stock, category, page],
+    queryFn: () => api<Page<Product>>('/products', { query: { q, stock, category: category || undefined, page, pageSize: 50 } }),
     placeholderData: keepPreviousData,
   });
   const canEdit = hasRole(role, 'MANAGER');
+  const canPick = canEdit && Boolean(categories.data?.items.length);
   return (
     <div className="card">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
@@ -61,17 +67,28 @@ function Catalog() {
           <option value="low">Закінчуються (≤3)</option>
           <option value="out">Немає в наявності</option>
         </select>
+        {categories.data && categories.data.items.length > 0 && (
+          <select className="input sm:w-52" value={category} onChange={(e) => { setParams(e.target.value ? { category: e.target.value } : {}); setPage(1); setSelected(new Set()); }} aria-label="Категорія">
+            <option value="">Усі категорії</option>
+            <option value="none">Без категорії ({categories.data.uncategorized})</option>
+            {categories.data.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
         <div className="flex-1" />
         {canEdit && <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="size-4" /> Товар</button>}
       </div>
+      {selected.size > 0 && <AssignCategory ids={[...selected]} onDone={() => setSelected(new Set())} />}
       {list.isPending ? (
         <Loading />
+      ) : !list.data?.items.length && (q || category || stock !== 'all') ? (
+        <Empty icon={<Boxes className="size-8" />} title="Нічого не знайдено" />
       ) : !list.data?.items.length ? (
         <Empty icon={<Boxes className="size-8" />} title="Каталог порожній" hint="Додайте товари з артикулами: товари з маркетплейсів з таким самим артикулом прив'яжуться автоматично, і склад почне резервуватися під замовлення." />
       ) : (
         <table className="rows w-full">
           <thead className="bg-slate-50/60">
             <tr>
+              {canPick && <th className="th keep w-8"><label className="flex items-center gap-2"><input type="checkbox" aria-label="Обрати всі на сторінці" checked={list.data.items.every((p) => selected.has(p.id))} onChange={(e) => setSelected(new Set(e.target.checked ? list.data!.items.map((p) => p.id) : []))} /><span className="md:hidden">Обрати всі</span></label></th>}
               <th className="th">Товар</th><th className="th text-right">Ціна</th><th className="th text-right">Собівартість</th>
               <th className="th text-right">На складі</th><th className="th text-right">Резерв</th><th className="th text-right">Доступно</th><th className="th" />
             </tr>
@@ -79,7 +96,8 @@ function Catalog() {
           <tbody>
             {list.data.items.map((p) => (
               <tr key={p.id} className="border-t border-slate-100">
-                <td className="td full"><Link to={`/products/${p.id}`} className="font-medium hover:text-brand-700 hover:underline">{p.name}</Link><div className="text-xs text-slate-500">{p.sku}{p.group && ` · ${p.group.axes.map((a) => p.options?.[a]).join(', ')}`} · {p._count?.listings ?? 0} на маркетплейсах</div></td>
+                {canPick && <td className="td"><input type="checkbox" aria-label={`Обрати ${p.name}`} checked={selected.has(p.id)} onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(p.id); else n.delete(p.id); return n; })} /></td>}
+                <td className={clsx('td', canPick ? 'lead' : 'full')}><Link to={`/products/${p.id}`} className="font-medium hover:text-brand-700 hover:underline">{p.name}</Link><div className="text-xs text-slate-500">{p.sku}{p.group && ` · ${p.group.axes.map((a) => p.options?.[a]).join(', ')}`} · {p._count?.listings ?? 0} на маркетплейсах{p.category && ` · ${p.category.name}`}</div></td>
                 <td data-label="Ціна" className="td text-right tabular">{fmtMoney(p.price)}</td>
                 <td data-label="Собівартість" className="td text-right tabular text-slate-500">{fmtMoney(p.cost)}</td>
                 <td data-label="На складі" className="td text-right tabular">{p.stockOnHand}</td>
@@ -94,6 +112,32 @@ function Catalog() {
       {list.data && <Pagination page={page} pageSize={list.data.pageSize} total={list.data.total} onPage={setPage} />}
       <CreateProduct open={creating} onClose={() => setCreating(false)} />
       <AdjustStock product={adjusting} onClose={() => setAdjusting(null)} />
+    </div>
+  );
+}
+
+function AssignCategory({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const categories = useCategories();
+  const m = useMutation({
+    mutationFn: (categoryId: string | null) => api<{ assigned: number }>('/categories/assign', { method: 'POST', body: { productIds: ids, categoryId } }),
+    onSuccess: (r) => {
+      for (const key of ['products', 'categories']) void qc.invalidateQueries({ queryKey: [key] });
+      toast(`Змінено товарів: ${r.assigned}`);
+      onDone();
+    },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-brand-50/60 px-3 py-2 text-sm">
+      <span>Обрано: {ids.length}</span>
+      <select className="input sm:w-60" value="" disabled={m.isPending} aria-label="Перенести в категорію" onChange={(e) => m.mutate(e.target.value === 'none' ? null : e.target.value)}>
+        <option value="" disabled>Перенести в категорію…</option>
+        {categories.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        <option value="none">Без категорії</option>
+      </select>
+      <button className="btn-ghost" onClick={onDone}>Скасувати</button>
     </div>
   );
 }

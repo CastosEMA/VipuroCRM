@@ -45,6 +45,7 @@ model Organization {
   products      Product[]
   pricePresets  PricePreset[]
   productGroups ProductGroup[]
+  categories    Category[]
   orders        Order[]
   conversations Conversation[]
   auditLogs     AuditLog[]
@@ -197,6 +198,12 @@ model Product {
   /// Values on the group's axes: {"Розмір": "39–42"}
   options        Json         @default("{}")
 
+  categoryId          String? @db.Uuid
+  /// Exception: this product goes to another Rozetka category than its CRM category does.
+  rozetkaCategoryId   String?
+  rozetkaCategoryName String?
+
+  category   Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   group      ProductGroup?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
   listings   Listing[]
   orderItems OrderItem[]
@@ -205,6 +212,23 @@ model Product {
   @@unique([organizationId, sku])
   @@index([organizationId, name])
   @@index([groupId])
+  @@index([organizationId, categoryId])
+}
+
+/// The seller's own category, bound once to a Rozetka category. Prom picks its category by itself.
+model Category {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  rozetkaId      String?
+  /// Full path, for people: "Одяг → Білизна → Шкарпетки"
+  rozetkaName    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  products       Product[]
+
+  @@unique([organizationId, name])
 }
 
 /// Variants of one product. Each variant is a Product with its own stock and SKU.
@@ -359,6 +383,10 @@ model ListingContent {
   descriptionRu  String?
   keywords       String?
   category       String?
+  /// Id of `category` on the marketplace.
+  categoryId     String?
+  /// The seller's own group there: Prom group, Rozetka price-list category.
+  ownCategory    String?
   images         String[]
   /// Fields the marketplace does not let the seller edit.
   lockedFields   String[]

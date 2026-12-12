@@ -5,6 +5,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter.js';
+import { CategoriesModule } from './categories/categories.module.js';
 import { ConfigModule, ENV } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { ConversationsModule } from './conversations/conversations.module.js';
@@ -53,6 +54,7 @@ import { SyncModule } from './sync/sync.module.js';
     OrganizationsModule,
     OrdersModule,
     CustomersModule,
+    CategoriesModule,
     ProductsModule,
     ConversationsModule,
     DashboardModule,

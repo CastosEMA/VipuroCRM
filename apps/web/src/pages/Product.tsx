@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { RozetkaPicker, rozetkaLabel, useCategories } from '../components/Categories';
 import { Storefronts } from '../components/Storefronts';
 import { Variants } from '../components/Variants';
 import { Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
@@ -37,6 +38,7 @@ export function ProductPage() {
         <Stat label="Собівартість" value={p.cost ? fmtMoney(p.cost, true) : 'не вказано'} hint={p.cost ? undefined : 'Без неї прибуток не порахувати'} />
         <Stat label="Оголошень" value={String(p.offers.length)} />
       </div>
+      <ProductCategory product={p} canEdit={canEdit} />
       <Variants key={p.id} product={p} canEdit={canEdit} />
       <div className="card mb-5 overflow-x-auto">
         <div className="border-b border-slate-100 px-5 py-3 font-medium">Як цей товар продається</div>
@@ -91,6 +93,28 @@ export function ProductPage() {
   );
 }
 
+/** Where the product goes on Rozetka: by its category, unless it has its own exception. */
+function ProductCategory({ product: p, canEdit }: { product: ProductDetail; canEdit: boolean }) {
+  const [picking, setPicking] = useState(false);
+  const categories = useCategories();
+  const own = p.rozetkaCategoryId ? { id: p.rozetkaCategoryId, name: p.rozetkaCategoryName } : null;
+  const inherited = p.category?.rozetkaId ? { id: p.category.rozetkaId, name: p.category.rozetkaName } : null;
+  const target = own ?? inherited;
+  const misplaced = target && p.storefronts.find((s) => s.shop.marketplace === 'ROZETKA' && s.content?.categoryId && s.content.categoryId !== target.id);
+  return (
+    <div className="card mb-5 grid gap-4 px-5 py-4 text-sm sm:grid-cols-2">
+      <div><div className="text-xs text-slate-500">Категорія</div>{p.category ? <Link className="hover:text-brand-700 hover:underline" to={`/products?category=${p.category.id}`}>{p.category.name}</Link> : <span className="text-slate-400">не вказано</span>}</div>
+      <div>
+        <div className="text-xs text-slate-500">На Rozetka{own && ' · виняток для цього товару'}</div>
+        <div className="break-words">{target ? rozetkaLabel(target) : <span className="text-amber-700">категорію не обрано</span>}</div>
+        {misplaced && <div className="mt-1 text-xs text-amber-700">Зараз на Rozetka стоїть в іншій: {misplaced.content!.category}</div>}
+        {canEdit && <button className="mt-1 text-xs text-brand-700 hover:underline" onClick={() => setPicking(true)}>{own ? 'Змінити виняток' : 'Інша категорія для цього товару'}</button>}
+      </div>
+      {picking && <RozetkaPicker title="Категорія Rozetka для цього товару" current={own} canSearch={categories.data?.canSearchRozetka ?? false} save={(rozetkaCategory) => api(`/products/${p.id}`, { method: 'PATCH', body: { rozetkaCategory } })} onClose={() => setPicking(false)} />}
+    </div>
+  );
+}
+
 const Stat = ({ label, value, hint }: { label: string; value: string; hint?: string }) => (
   <div className="card p-4"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold tabular">{value}</div>{hint && <div className="text-xs text-slate-500">{hint}</div>}</div>
 );
@@ -99,16 +123,17 @@ function useSaved(onClose: () => void) {
   const qc = useQueryClient();
   const toast = useToast();
   return () => {
-    for (const key of ['products', 'pricing', 'listings']) void qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ['products', 'pricing', 'listings', 'categories']) void qc.invalidateQueries({ queryKey: [key] });
     toast('Збережено');
     onClose();
   };
 }
 
 function EditProduct({ product: p, onClose }: { product: ProductDetail; onClose: () => void }) {
-  const [f, setF] = useState({ name: p.name, sku: p.sku, price: String(p.price / 100), cost: String(p.cost / 100), description: p.description ?? '' });
+  const [f, setF] = useState({ name: p.name, sku: p.sku, price: String(p.price / 100), cost: String(p.cost / 100), description: p.description ?? '', categoryId: p.category?.id ?? '' });
+  const categories = useCategories();
   const onSuccess = useSaved(onClose);
-  const m = useMutation({ mutationFn: () => api(`/products/${p.id}`, { method: 'PATCH', body: { name: f.name, sku: f.sku, price: parseMoney(f.price), cost: parseMoney(f.cost), description: f.description.trim() } }), onSuccess });
+  const m = useMutation({ mutationFn: () => api(`/products/${p.id}`, { method: 'PATCH', body: { name: f.name, sku: f.sku, price: parseMoney(f.price), cost: parseMoney(f.cost), description: f.description.trim(), categoryId: f.categoryId || null } }), onSuccess });
   return (
     <Modal open onClose={onClose} title="Товар" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={!f.name.trim() || !f.sku.trim() || m.isPending} onClick={() => m.mutate()}>Зберегти</button></>}>
       <div className="space-y-3">
@@ -118,6 +143,12 @@ function EditProduct({ product: p, onClose }: { product: ProductDetail; onClose:
           <Field label="Ціна, ₴"><input className="input" inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></Field>
           <Field label="Собівартість, ₴"><input className="input" inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} /></Field>
         </div>
+        <Field label="Категорія">
+          <select className="input" value={f.categoryId} onChange={(e) => setF({ ...f, categoryId: e.target.value })}>
+            <option value="">Без категорії</option>
+            {categories.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
         <Field label="Опис" hint="Основний опис у CRM. На маркетплейси він поки не відправляється."><textarea className="input min-h-32" maxLength={50_000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
         <ErrorNote error={m.error} />
       </div>

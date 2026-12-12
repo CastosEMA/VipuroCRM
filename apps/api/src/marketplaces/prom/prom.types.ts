@@ -90,6 +90,7 @@ export interface PromProduct {
   description_multilang?: Record<string, string | null> | null;
   keywords?: string | null;
   category?: { id: number; caption: string } | null;
+  group?: { id: number; name: string | null } | null;
   variation_group_id?: number | null;
   status: string;
   quantity_in_stock: number | null;

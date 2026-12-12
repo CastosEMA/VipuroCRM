@@ -34,6 +34,7 @@ export class ListingContentService {
         descriptionRu: htmlToText(l.content.descriptionRu) || null,
         keywords: l.content.keywords,
         category: l.content.category,
+        categoryId: l.content.categoryId,
         images: l.content.images,
         lockedFields: l.content.lockedFields,
         attributes: l.content.attributes as unknown as ListingAttribute[] | null,

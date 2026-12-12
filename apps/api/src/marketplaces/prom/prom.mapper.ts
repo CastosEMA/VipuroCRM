@@ -172,6 +172,8 @@ export function mapPromProduct(p: PromProduct): NormalizedListing {
       descriptionRu: p.description_multilang?.ru || null,
       keywords: p.keywords || null,
       category: p.category?.caption || null,
+      categoryId: p.category?.id ? String(p.category.id) : null,
+      ownCategory: p.group?.name || null,
       images: [...new Set([p.main_image, ...(p.images ?? []).map((i) => i.url)].filter((u): u is string => Boolean(u?.startsWith('https://'))))],
       lockedFields: [],
     },

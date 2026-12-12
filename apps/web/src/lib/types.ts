@@ -158,6 +158,7 @@ export interface Product {
   isArchived: boolean;
   options?: Record<string, string>;
   group?: { name: string; axes: string[] } | null;
+  category?: { id: string; name: string } | null;
   _count?: { listings: number };
 }
 
@@ -221,6 +222,29 @@ export interface PricePreset {
   _count?: { shops: number; listings: number };
 }
 
+export interface Category {
+  id: string;
+  name: string;
+  products: number;
+  rozetka: { id: string; name: string | null } | null;
+  onProm: { name: string; products: number }[];
+  onRozetka: { name: string; products: number }[];
+  misplacedOnRozetka: number;
+}
+
+export interface Categories {
+  items: Category[];
+  uncategorized: number;
+  canSearchRozetka: boolean;
+}
+
+export interface RozetkaCategory {
+  id: string;
+  name: string;
+  path: string[];
+  products?: number;
+}
+
 export type ContentIssue = 'NO_TITLE_UK' | 'NO_DESCRIPTION_UK' | 'TITLE_TOO_LONG' | 'NO_IMAGES' | 'TOO_MANY_IMAGES' | 'NO_KEYWORDS';
 
 /** Texts and photos of one listing as they are on the marketplace. */
@@ -238,6 +262,7 @@ export interface Storefront {
     descriptionRu: string | null;
     keywords: string | null;
     category: string | null;
+    categoryId: string | null;
     images: string[];
     lockedFields: string[];
     attributes: { id: string; title: string; value: string; unit: string | null }[] | null;
@@ -246,7 +271,10 @@ export interface Storefront {
   } | null;
 }
 
-export interface ProductDetail extends Omit<Product, 'group'> {
+export interface ProductDetail extends Omit<Product, 'group' | 'category'> {
+  category: { id: string; name: string; rozetkaId: string | null; rozetkaName: string | null } | null;
+  rozetkaCategoryId: string | null;
+  rozetkaCategoryName: string | null;
   group: { id: string; name: string; axes: string[]; variants: { id: string; sku: string; name: string; price: number; options: Record<string, string>; available: number }[] } | null;
   groupSuggestion: { id: string; sku: string; name: string }[];
   storefronts: Storefront[];

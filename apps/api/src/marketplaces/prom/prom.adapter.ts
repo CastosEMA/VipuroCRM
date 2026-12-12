@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { OrderStatus } from '../../generated/prisma/enums.js';
 import { type HttpClientOptions, requestJson } from '../http.js';
 import {
+  type ExternalCategory,
   type ListingAttribute,
   type ListingUpdate,
   type ListingUpdateResult,
@@ -142,6 +143,10 @@ export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
       if (lastId !== undefined && minId - 1 >= lastId) return;
       lastId = minId - 1;
     }
+  }
+
+  async findCategories(): Promise<ExternalCategory[]> {
+    throw new MarketplaceUnsupportedError('category search');
   }
 
   async fetchListingAttributes(): Promise<ListingAttribute[]> {

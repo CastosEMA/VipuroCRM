@@ -91,13 +91,13 @@ for (const [i, s] of socks.entries()) {
     mapPromProduct({
       id: 950 + i, external_id: s.sku, sku: s.sku, name: `Шкарпетки чоловічі теплі зимові ${s.size}`, name_multilang: { uk: `Шкарпетки чоловічі теплі зимові ${s.size} махрові високі`, ru: `Носки мужские теплые зимние ${s.size}` },
       description_multilang: { uk: '<h2>Теплі шкарпетки на зиму</h2><p>Махрова стопа, висока резинка, <b>не тиснуть</b>.</p><ul><li>бавовна 80%</li><li>щільні, не протираються</li></ul><p>Відправка в день замовлення!</p>', ru: '<p>Махровая стопа, высокая резинка.</p>' },
-      keywords: i ? null : 'шкарпетки теплі, зимові шкарпетки, махрові шкарпетки', category: { id: 1, caption: 'Шкарпетки чоловічі' }, variation_group_id: 7001,
+      keywords: i ? null : 'шкарпетки теплі, зимові шкарпетки, махрові шкарпетки', category: { id: 1, caption: i ? 'Подарункові набори' : 'Шкарпетки чоловічі' }, group: { id: 70, name: 'Шкарпетки' }, variation_group_id: 7001,
       presence: 'available', in_stock: true, price: 129, currency: 'UAH', main_image: svg('475569'), images: [{ url: svg('475569') }, { url: svg('0f766e') }], status: 'on_display', quantity_in_stock: s.stock,
     }),
   );
   const onRz = mapRozetkaGoods({
     rz_item_id: 344000010 + i, price_offer_id: s.sku, item_id: 10 + i, name: 'Носки', name_ua: `Шкарпетки махрові Vipuro Winter ${s.size} Чорні`, name_ru: `Носки махровые Vipuro Winter ${s.size} Черные`, url: null, article: s.sku, price: 149, commission_percent: 20,
-    description_ua: '<p>Чоловічі махрові шкарпетки Vipuro Winter для холодної пори року. Анатомічна пʼята та плоский шов.</p>', description: null, rz_category: { title: 'Носки', title_ua: 'Чоловічі шкарпетки' }, rz_group_id: 8001, non_editable_fields: ['name_ua'],
+    description_ua: '<p>Чоловічі махрові шкарпетки Vipuro Winter для холодної пори року. Анатомічна пʼята та плоский шов.</p>', description: null, rz_category: { id: 4628313, title: 'Носки', title_ua: 'Чоловічі шкарпетки' }, rz_group_id: 8001, non_editable_fields: ['name_ua'],
     photo: [svg('1e293b')], photo_preview: null, rz_sell_status: 3, available: 1, upload_status_title: 'Активний', stock_quantity: s.stock,
   })!;
   await listings.ingest({ id: rozetka.id, organizationId: org.id }, onRz);

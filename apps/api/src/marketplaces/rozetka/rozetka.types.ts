@@ -111,7 +111,8 @@ export interface RozetkaGoods {
   name_ru?: string | null;
   description?: string | null;
   description_ua?: string | null;
-  rz_category?: { title: string | null; title_ua: string | null } | null;
+  rz_category?: { id?: number | null; title: string | null; title_ua: string | null } | null;
+  price_category?: { title: string | null; title_ua: string | null } | null;
   rz_group_id?: number | null;
   non_editable_fields?: string[] | null;
   rz_sell_status: number | null;
@@ -119,6 +120,16 @@ export interface RozetkaGoods {
   available: number;
   upload_status_title?: string | null;
   stock_quantity: number | null;
+}
+
+export interface RozetkaCategory {
+  id?: number;
+  /** Some endpoints name the id this way. */
+  category_id?: number;
+  name: string;
+  parent_id: number | null;
+  parents?: RozetkaCategory[] | Record<string, RozetkaCategory> | null;
+  children?: RozetkaCategory[] | Record<string, RozetkaCategory> | null;
 }
 
 export interface RozetkaParam {

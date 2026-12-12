@@ -1,8 +1,8 @@
 import { parseKyivDateTime } from '../../common/kyiv-time.js';
 import { toMinor } from '../../common/money.js';
 import type { ListingStatus, OrderStatus, PaymentStatus } from '../../generated/prisma/enums.js';
-import type { ListingAttribute, NormalizedConversation, NormalizedListing, NormalizedMessage, NormalizedOrder } from '../marketplace.types.js';
-import type { RozetkaChat, RozetkaGoods, RozetkaMessage, RozetkaOrder, RozetkaParam, RozetkaPerson } from './rozetka.types.js';
+import type { ExternalCategory, ListingAttribute, NormalizedConversation, NormalizedListing, NormalizedMessage, NormalizedOrder } from '../marketplace.types.js';
+import type { RozetkaCategory, RozetkaChat, RozetkaGoods, RozetkaMessage, RozetkaOrder, RozetkaParam, RozetkaPerson } from './rozetka.types.js';
 
 // ── Statuses ──
 const ids = (status: OrderStatus, list: number[]) => list.map((id) => [id, status] as const);
@@ -186,10 +186,19 @@ export function mapRozetkaGoods(g: RozetkaGoods): NormalizedListing | null {
       descriptionRu: g.description || null,
       keywords: null,
       category: g.rz_category?.title_ua || g.rz_category?.title || null,
+      categoryId: g.rz_category?.id ? String(g.rz_category.id) : null,
+      ownCategory: g.price_category?.title_ua || g.price_category?.title || null,
       images: [...new Set((g.photo?.length ? g.photo : (g.photo_preview ?? [])).filter((u) => u?.startsWith('https://')))],
       lockedFields: g.non_editable_fields ?? [],
     },
   };
+}
+
+export function mapRozetkaCategory(c: RozetkaCategory): ExternalCategory {
+  const parents = new Map(Object.values(c.parents ?? {}).map((p) => [p.id ?? p.category_id, p]));
+  const path: string[] = [];
+  for (let p = parents.get(c.parent_id ?? 0); p && path.length < 10; p = parents.get(p.parent_id ?? 0)) path.unshift(p.name);
+  return { id: String(c.id ?? c.category_id), name: c.name, path, leaf: Object.keys(c.children ?? {}).length === 0 };
 }
 
 export function mapRozetkaParams(params: RozetkaParam[]): ListingAttribute[] {

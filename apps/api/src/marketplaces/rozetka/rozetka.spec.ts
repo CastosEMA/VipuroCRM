@@ -90,11 +90,11 @@ describe('Rozetka mapper', () => {
 
   it('keeps both languages, real photos and locked fields', () => {
     const l = mapRozetkaGoods(
-      goods({ name_ru: 'Фильтр', description: '<p>Ру</p>', description_ua: '<p>Укр</p>', photo: ['https://content.rozetka.com.ua/1.jpg', 'http://localhost/x.svg'], rz_group_id: 77, non_editable_fields: ['name'] }),
+      goods({ name_ru: 'Фильтр', description: '<p>Ру</p>', description_ua: '<p>Укр</p>', photo: ['https://content.rozetka.com.ua/1.jpg', 'http://localhost/x.svg'], rz_group_id: 77, rz_category: { id: 4626, title: 'Носки', title_ua: 'Шкарпетки' }, price_category: { title: 'Мої шкарпетки', title_ua: null }, non_editable_fields: ['name'] }),
     )!;
     expect(l.variantGroup).toBe('77');
     expect(l.content).toEqual({
-      titleUk: 'Фільтр', titleRu: 'Фильтр', descriptionUk: '<p>Укр</p>', descriptionRu: '<p>Ру</p>', keywords: null, category: null, images: ['https://content.rozetka.com.ua/1.jpg'], lockedFields: ['name'],
+      titleUk: 'Фільтр', titleRu: 'Фильтр', descriptionUk: '<p>Укр</p>', descriptionRu: '<p>Ру</p>', keywords: null, category: 'Шкарпетки', categoryId: '4626', ownCategory: 'Мої шкарпетки', images: ['https://content.rozetka.com.ua/1.jpg'], lockedFields: ['name'],
     });
   });
 
@@ -169,6 +169,17 @@ describe('Rozetka adapter', () => {
     expect(res).toEqual({ ok: ['1'], errors: { '2': 'Ціна нижча за мінімальну' } });
     expect(calls[0]!.body).toEqual({ isIgnoreCheck: false, items: [{ item_rz_id: 1, price: 450, stock_quantity: 3 }, { item_rz_id: 2, price: 1 }] });
     expect(calls[1]!.body.items).toHaveLength(1);
+  });
+
+  it('finds categories with their full path and tells sections from end categories', async () => {
+    const parents = [{ id: 10, name: 'Одяг', parent_id: 0 }, { id: 20, name: 'Білизна', parent_id: 10 }];
+    const { adapter, calls } = adapterWith(ok({ marketCategorys: [{ id: 30, name: 'Шкарпетки', parent_id: 20, parents: [...parents].reverse(), children: [] }, { id: 20, name: 'Білизна', parent_id: 10, parents: [parents[0]], children: [{ id: 30, name: 'Шкарпетки', parent_id: 20 }] }] }));
+    expect(await adapter.findCategories({ apiToken: 't' }, { name: 'шкарпетки' })).toEqual([
+      { id: '30', name: 'Шкарпетки', path: ['Одяг', 'Білизна'], leaf: true },
+      { id: '20', name: 'Білизна', path: ['Одяг'], leaf: false },
+    ]);
+    expect(calls[0]!.url.searchParams.get('name')).toBe('шкарпетки');
+    expect(calls[0]!.url.searchParams.get('expand')).toBe('parents,children');
   });
 
   it('reads characteristics of every type and drops empty ones', async () => {

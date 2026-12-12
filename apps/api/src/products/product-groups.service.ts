@@ -75,6 +75,9 @@ export class ProductGroupsService {
               price: current.price,
               cost: current.cost,
               currency: current.currency,
+              categoryId: current.categoryId,
+              rozetkaCategoryId: current.rozetkaCategoryId,
+              rozetkaCategoryName: current.rozetkaCategoryName,
               stockOnHand: v.stockOnHand,
             },
           });

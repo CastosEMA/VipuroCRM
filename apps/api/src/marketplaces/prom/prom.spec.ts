@@ -88,11 +88,11 @@ describe('Prom mapper', () => {
     const base: PromProduct = { id: 5, external_id: null, name: 'Носки', sku: 'S', presence: 'available', in_stock: true, price: 1, currency: 'UAH', main_image: 'https://images.prom.ua/1.jpg', status: 'on_display', quantity_in_stock: 1 };
     const full = mapPromProduct({
       ...base, name_multilang: { uk: 'Шкарпетки', ru: 'Носки' }, description: 'Ру', description_multilang: { uk: 'Укр', ru: 'Ру' }, keywords: 'шкарпетки, носки',
-      images: [{ url: 'https://images.prom.ua/1.jpg' }, { url: 'https://images.prom.ua/2.jpg' }], variation_group_id: 321, category: { id: 1, caption: 'Шкарпетки' },
+      images: [{ url: 'https://images.prom.ua/1.jpg' }, { url: 'https://images.prom.ua/2.jpg' }], variation_group_id: 321, category: { id: 1, caption: 'Шкарпетки' }, group: { id: 9, name: 'Зимові шкарпетки' },
     });
     expect(full.variantGroup).toBe('321');
     expect(full.content).toEqual({
-      titleUk: 'Шкарпетки', titleRu: 'Носки', descriptionUk: 'Укр', descriptionRu: 'Ру', keywords: 'шкарпетки, носки', category: 'Шкарпетки', images: ['https://images.prom.ua/1.jpg', 'https://images.prom.ua/2.jpg'], lockedFields: [],
+      titleUk: 'Шкарпетки', titleRu: 'Носки', descriptionUk: 'Укр', descriptionRu: 'Ру', keywords: 'шкарпетки, носки', category: 'Шкарпетки', categoryId: '1', ownCategory: 'Зимові шкарпетки', images: ['https://images.prom.ua/1.jpg', 'https://images.prom.ua/2.jpg'], lockedFields: [],
     });
     // Only a Russian text exists: do not pass it off as Ukrainian.
     expect(mapPromProduct({ ...base, name_multilang: { uk: null, ru: 'Носки' } }).content).toMatchObject({ titleUk: null, titleRu: 'Носки' });

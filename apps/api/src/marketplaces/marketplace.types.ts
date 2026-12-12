@@ -90,8 +90,19 @@ export interface NormalizedContent {
   descriptionRu: string | null;
   keywords: string | null;
   category: string | null;
+  categoryId?: string | null;
+  ownCategory?: string | null;
   images: string[];
   lockedFields: string[];
+}
+
+export interface ExternalCategory {
+  id: string;
+  name: string;
+  /** Names of the parents, top first. */
+  path: string[];
+  /** Products can only be placed in an end category. */
+  leaf: boolean;
 }
 
 export interface ListingAttribute {
@@ -149,6 +160,8 @@ export interface MarketplaceAdapter<C = unknown> {
   fetchConversations(creds: C, opts: { since?: Date }): AsyncIterable<NormalizedConversation>;
   sendMessage(creds: C, conversation: { externalId: string; externalUserId: string | null }, body: string): Promise<{ externalId: string }>;
   fetchListings(creds: C, opts: { modifiedSince?: Date }): AsyncIterable<NormalizedListing>;
+  /** Looks up the marketplace's category tree by id or by name. */
+  findCategories(creds: C, query: { id?: string; name?: string }): Promise<ExternalCategory[]>;
   fetchListingAttributes(creds: C, externalId: string): Promise<ListingAttribute[]>;
   updateListings(creds: C, updates: ListingUpdate[]): Promise<ListingUpdateResult>;
 }

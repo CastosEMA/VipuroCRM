@@ -1,6 +1,6 @@
 import { PromAdapter } from '../src/marketplaces/prom/prom.adapter.js';
 import { RozetkaAdapter } from '../src/marketplaces/rozetka/rozetka.adapter.js';
-import type { ListingAttribute, ListingUpdate, NormalizedConversation, NormalizedListing, NormalizedOrder } from '../src/marketplaces/marketplace.types.js';
+import type { ExternalCategory, ListingAttribute, ListingUpdate, NormalizedConversation, NormalizedListing, NormalizedOrder } from '../src/marketplaces/marketplace.types.js';
 import type { OrderStatus } from '../src/generated/prisma/enums.js';
 import { MarketplaceAuthError } from '../src/marketplaces/marketplace.types.js';
 
@@ -60,6 +60,11 @@ export class FakeRozetkaAdapter extends RozetkaAdapter {
   updates: ListingUpdate[] = [];
   refuse: Record<string, string> = {};
   attributes: ListingAttribute[] | Error = [];
+  categories: ExternalCategory[] = [];
+
+  override async findCategories(_c: unknown, q: { id?: string; name?: string }) {
+    return this.categories.filter((c) => (q.id ? c.id === q.id : c.name.toLowerCase().includes(q.name!.toLowerCase())));
+  }
 
   override async fetchListingAttributes() {
     if (this.attributes instanceof Error) throw this.attributes;
