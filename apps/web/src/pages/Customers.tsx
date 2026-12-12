@@ -21,25 +21,25 @@ export function CustomersPage() {
       <PageHeader title="Клієнти" subtitle="Об'єднані за телефоном з усіх магазинів і маркетплейсів" />
       <div className="card">
         <div className="border-b border-slate-100 p-3">
-          <input className="input w-80" placeholder="Ім'я, телефон, email…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+          <input className="input sm:w-80" placeholder="Ім'я, телефон, email…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         </div>
         {list.isPending ? (
           <Loading />
         ) : !list.data?.items.length ? (
           <Empty icon={<Users className="size-8" />} title="Клієнтів поки немає" hint="Клієнти створюються автоматично із замовлень і чатів." />
         ) : (
-          <table className="w-full">
+          <table className="rows w-full">
             <thead className="bg-slate-50/60">
               <tr><th className="th">Клієнт</th><th className="th">Телефон</th><th className="th text-right">Замовлень</th><th className="th text-right">Сума покупок</th><th className="th">Останнє</th></tr>
             </thead>
             <tbody>
               {list.data.items.map((c) => (
                 <tr key={c.id} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50" onClick={() => navigate(`/customers/${c.id}`)}>
-                  <td className="td font-medium">{c.name}<div className="text-xs font-normal text-slate-500">{c.email}</div></td>
-                  <td className="td tabular">{fmtPhone(c.phone)}</td>
-                  <td className="td text-right tabular">{c._count?.orders ?? 0}</td>
-                  <td className="td text-right font-medium tabular">{fmtMoney(c.lifetimeValue, true)}</td>
-                  <td className="td text-sm text-slate-500">{c.lastOrderAt ? fmtRelative(c.lastOrderAt) : '—'}</td>
+                  <td className="td full font-medium">{c.name}<div className="text-xs font-normal text-slate-500">{c.email}</div></td>
+                  <td data-label="Телефон" className="td tabular">{fmtPhone(c.phone)}</td>
+                  <td data-label="Замовлень" className="td text-right tabular">{c._count?.orders ?? 0}</td>
+                  <td data-label="Сума" className="td text-right font-medium tabular">{fmtMoney(c.lifetimeValue, true)}</td>
+                  <td data-label="Останнє" className="td text-sm text-slate-500">{c.lastOrderAt ? fmtRelative(c.lastOrderAt) : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -67,7 +67,7 @@ export function CustomerPage() {
     <>
       <Link to="/customers" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800"><ArrowLeft className="size-4" /> Клієнти</Link>
       <PageHeader title={d.name} subtitle={`${fmtPhone(d.phone)}${d.email ? ` · ${d.email}` : ''} · клієнт з ${new Date(d.createdAt).toLocaleDateString('uk-UA')}`} />
-      <div className="mb-5 grid grid-cols-3 gap-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 max-sm:[&>*:first-child]:col-span-2">
         <div className="card p-4"><div className="text-xs text-slate-500">Сума покупок</div><div className="mt-1 text-2xl font-semibold tabular">{fmtMoney(d.lifetimeValue, true)}</div></div>
         <div className="card p-4"><div className="text-xs text-slate-500">Замовлень (без скасованих)</div><div className="mt-1 text-2xl font-semibold tabular">{d.completedOrders}</div></div>
         <div className="card p-4"><div className="text-xs text-slate-500">Середній чек</div><div className="mt-1 text-2xl font-semibold tabular">{fmtMoney(d.completedOrders ? Math.round(d.lifetimeValue / d.completedOrders) : 0, true)}</div></div>
@@ -75,11 +75,11 @@ export function CustomerPage() {
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="card lg:col-span-2">
           <div className="border-b border-slate-100 px-5 py-3 font-medium">Замовлення</div>
-          <table className="w-full">
+          <table className="rows w-full">
             <tbody>
               {d.orders.map((o) => (
                 <tr key={o.id} className="border-t border-slate-100 first:border-0">
-                  <td className="td"><Link to={`/orders/${o.id}`} className="font-medium text-brand-700 hover:underline">{o.number}</Link><div className="text-xs text-slate-500">{fmtDate(o.placedAt)}</div></td>
+                  <td className="td max-md:basis-full"><Link to={`/orders/${o.id}`} className="font-medium text-brand-700 hover:underline">{o.number}</Link><div className="text-xs text-slate-500">{fmtDate(o.placedAt)}</div></td>
                   <td className="td"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /></td>
                   <td className="td"><StatusBadge status={o.status} /></td>
                   <td className="td text-right font-medium tabular">{fmtMoney(o.total)}</td>

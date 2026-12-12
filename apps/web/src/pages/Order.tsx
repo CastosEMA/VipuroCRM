@@ -62,7 +62,7 @@ export function OrderPage() {
       </Link>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h1 className="text-xl font-semibold tracking-tight">{o.number}</h1>
             <StatusBadge status={o.status} />
             <MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} />
@@ -89,14 +89,14 @@ export function OrderPage() {
         <div className="space-y-5 lg:col-span-2">
           <div className="card">
             <div className="border-b border-slate-100 px-5 py-3 font-medium">Товари</div>
-            <table className="w-full">
+            <table className="rows w-full">
               <tbody>
                 {o.items.map((i) => (
                   <tr key={i.id} className="border-b border-slate-100 last:border-0">
                     <td className="td w-14">
                       {i.imageUrl ? <img src={i.imageUrl} alt="" className="size-10 rounded-md object-cover" /> : <div className="flex size-10 items-center justify-center rounded-md bg-slate-100"><Package className="size-4 text-slate-400" /></div>}
                     </td>
-                    <td className="td">
+                    <td className="td lead">
                       <div className="font-medium">{i.name}</div>
                       <div className="text-xs text-slate-500">
                         {i.sku ? `Артикул ${i.sku}` : 'Без артикула'}
@@ -108,7 +108,7 @@ export function OrderPage() {
                       </div>
                     </td>
                     <td className="td text-right whitespace-nowrap tabular text-slate-600">{i.quantity} × {fmtMoney(i.unitPrice)}{i.packSize > 1 && <div className="text-xs text-slate-500">{i.quantity * i.packSize} шт зі складу</div>}</td>
-                    <td className="td text-right font-medium whitespace-nowrap tabular">{fmtMoney(i.total)}</td>
+                    <td className="td end text-right font-medium whitespace-nowrap tabular">{fmtMoney(i.total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -192,7 +192,7 @@ export function OrderPage() {
 
 function Row({ label, value, strong, muted }: { label: string; value: string; strong?: boolean; muted?: boolean }) {
   return (
-    <div className={`flex justify-between ${strong ? 'pt-1 text-base font-semibold' : muted ? 'text-slate-500' : ''}`}>
+    <div className={`flex justify-between gap-3 ${strong ? 'pt-1 text-base font-semibold' : muted ? 'text-slate-500' : ''}`}>
       <span>{label}</span>
       <span className="tabular">{value}</span>
     </div>

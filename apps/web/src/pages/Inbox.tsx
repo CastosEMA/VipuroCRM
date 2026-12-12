@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { AlertCircle, MessagesSquare, Package, Send } from 'lucide-react';
+import { AlertCircle, ArrowLeft, MessagesSquare, Package, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Empty, Loading, MarketplaceBadge, StatusBadge, useToast } from '../components/ui';
@@ -25,8 +25,8 @@ export function InboxPage() {
   });
 
   return (
-    <div className="card -m-2 flex h-[calc(100vh-2rem)] overflow-hidden">
-      <div className="flex w-64 shrink-0 lg:w-80 flex-col border-r border-slate-200">
+    <div className="card -m-4 flex h-[calc(100dvh-3.5rem)] overflow-hidden max-lg:rounded-none max-lg:border-0 lg:-m-2 lg:h-[calc(100dvh-2rem)]">
+      <div className={clsx('w-full shrink-0 flex-col border-slate-200 md:flex md:w-64 md:border-r lg:w-80', id ? 'hidden' : 'flex')}>
         <div className="space-y-2 border-b border-slate-100 p-3">
           <div className="flex items-center justify-between">
             <h1 className="font-semibold">Чати</h1>
@@ -69,7 +69,7 @@ export function InboxPage() {
           )}
         </div>
       </div>
-      {id ? <Thread key={id} id={id} /> : <div className="flex flex-1 items-center justify-center"><Empty icon={<MessagesSquare className="size-10" />} title="Оберіть чат" /></div>}
+      {id ? <Thread key={id} id={id} /> : <div className="hidden flex-1 items-center justify-center md:flex"><Empty icon={<MessagesSquare className="size-10" />} title="Оберіть чат" /></div>}
     </div>
   );
 }
@@ -118,13 +118,15 @@ function Thread({ id }: { id: string }) {
   return (
     <>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-3">
+        <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-3 md:px-5">
+          <Link to="/inbox" className="btn-ghost size-10 shrink-0 p-0 md:hidden" aria-label="До списку чатів"><ArrowLeft className="size-5" /></Link>
           <div className="min-w-0 flex-1">
             <div className="truncate font-semibold">{c?.title}</div>
             {c && <MarketplaceBadge marketplace={c.shop.marketplace} name={c.shop.name} />}
           </div>
+          {c?.customer && <Link to={`/customers/${c.customer.id}`} className="btn-secondary shrink-0 xl:hidden">Клієнт</Link>}
         </div>
-        <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50 px-5 py-4">
+        <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50 px-3 py-4 md:px-5">
           {messages.isPending ? <Loading /> : messages.data?.map((m) => <Bubble key={m.id} m={m} />)}
           <div ref={bottom} />
         </div>
@@ -133,12 +135,13 @@ function Thread({ id }: { id: string }) {
             <textarea
               className="input max-h-40 min-h-10 resize-none"
               rows={1}
-              placeholder="Відповідь покупцю… (Enter: надіслати, Shift+Enter: новий рядок)"
+              placeholder="Відповідь покупцю…"
+              title="Enter: надіслати, Shift+Enter: новий рядок"
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKey}
             />
-            <button className="btn-primary h-9" disabled={!text.trim() || send.isPending} onClick={() => send.mutate(text.trim())} aria-label="Надіслати">
+            <button className="btn-primary h-10 md:h-9" disabled={!text.trim() || send.isPending} onClick={() => send.mutate(text.trim())} aria-label="Надіслати">
               <Send className="size-4" />
             </button>
           </div>
@@ -187,7 +190,7 @@ function Bubble({ m }: { m: Message }) {
   if (!m.body && m.kind !== 'ATTACHMENT') return null;
   return (
     <div className={clsx('flex', mine && 'justify-end')}>
-      <div className={clsx('max-w-[70%] rounded-2xl px-3.5 py-2 text-sm', mine ? 'rounded-br-md bg-brand-700 text-white' : 'rounded-bl-md bg-white text-slate-800 ring-1 ring-slate-200')}>
+      <div className={clsx('max-w-[85%] md:max-w-[70%] rounded-2xl px-3.5 py-2 text-sm', mine ? 'rounded-br-md bg-brand-700 text-white' : 'rounded-bl-md bg-white text-slate-800 ring-1 ring-slate-200')}>
         {m.body && <div className="whitespace-pre-wrap">{m.body}</div>}
         {m.kind === 'ATTACHMENT' &&
           ((m.payload as { attachments?: { name: string; url: string | null }[] } | null)?.attachments ?? []).map((a, i) => (

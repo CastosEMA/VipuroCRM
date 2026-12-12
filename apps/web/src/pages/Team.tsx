@@ -41,14 +41,14 @@ export function TeamPage() {
         {members.isPending ? (
           <Loading />
         ) : (
-          <table className="w-full">
+          <table className="rows w-full">
             <thead className="bg-slate-50/60"><tr><th className="th">Учасник</th><th className="th">Роль</th><th className="th">Останній вхід</th><th className="th" /></tr></thead>
             <tbody>
               {members.data?.map((m) => {
                 const self = m.user.id === me?.user.id;
                 return (
                   <tr key={m.id} className="border-t border-slate-100">
-                    <td className="td"><div className="font-medium">{m.user.name} {self && <Badge className="bg-slate-100 text-slate-600 ring-slate-200">ви</Badge>}</div><div className="text-xs text-slate-500">{m.user.email}</div></td>
+                    <td className="td full"><div className="font-medium">{m.user.name} {self && <Badge className="bg-slate-100 text-slate-600 ring-slate-200">ви</Badge>}</div><div className="text-xs text-slate-500">{m.user.email}</div></td>
                     <td className="td">
                       {isAdmin && !self ? (
                         <select className="input w-44 py-1" value={m.role} onChange={(e) => changeRole.mutate({ id: m.id, role: e.target.value as Role })}>
@@ -59,7 +59,7 @@ export function TeamPage() {
                       )}
                     </td>
                     <td className="td text-sm text-slate-500">{m.user.lastLoginAt ? fmtRelative(m.user.lastLoginAt) : 'ще не входив'}</td>
-                    <td className="td text-right">
+                    <td className="td end text-right">
                       {(isAdmin || self) && (
                         <button className="btn-ghost py-1 text-xs text-red-600" onClick={() => confirm(self ? 'Вийти з організації?' : `Видалити ${m.user.name} з команди?`) && remove.mutate(m.id)}>
                           {self ? 'Вийти' : 'Видалити'}

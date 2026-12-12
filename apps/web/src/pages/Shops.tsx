@@ -73,7 +73,7 @@ function ShopCard({ shop }: { shop: Shop }) {
     <div className="card">
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <div className="font-semibold">{shop.name}</div>
             <MarketplaceBadge marketplace={shop.marketplace} />
           </div>
@@ -88,10 +88,10 @@ function ShopCard({ shop }: { shop: Shop }) {
         {(['ORDERS', 'CONVERSATIONS', 'LISTINGS'] as const).map((k) => {
           const run = shop.lastRuns?.find((r) => r.kind === k);
           return (
-            <div key={k} className="px-4 py-3">
+            <div key={k} className="px-3 py-3 sm:px-4">
               <div className="text-xs text-slate-500">{KIND_LABEL[k]}</div>
               {run ? (
-                <div className="mt-0.5 flex items-center gap-1 text-sm">
+                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-sm">
                   {run.status === 'SUCCEEDED' ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : run.status === 'FAILED' ? <XCircle className="size-3.5 text-red-600" /> : <RefreshCw className="size-3.5 animate-spin text-slate-400" />}
                   <span>{fmtRelative(run.finishedAt ?? run.startedAt)}</span>
                   {run.created + run.updated > 0 && <span className="text-xs text-slate-500">+{run.created}/{run.updated}</span>}

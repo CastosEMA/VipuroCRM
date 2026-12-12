@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Boxes, ChevronDown, LayoutDashboard, LogOut, MessagesSquare, ScrollText, ShoppingBag, Store, Tags, Users, UsersRound } from 'lucide-react';
-import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router';
+import { Boxes, ChevronDown, LayoutDashboard, LogOut, Menu, MessagesSquare, ScrollText, ShoppingBag, Store, Tags, Users, UsersRound, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ROLE_LABEL, hasRole } from '../lib/format';
@@ -23,6 +23,15 @@ const NAV: { to: string; label: string; icon: typeof LayoutDashboard; min?: Role
 export function Layout() {
   const { me, role, logout, switchOrganization } = useAuth();
   const [orgMenu, setOrgMenu] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => setMenu(false), [pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menu]);
   const unread = useQuery({
     queryKey: ['conversations', 'unread-count'],
     queryFn: () => api<{ unreadTotal: number }>('/conversations', { query: { pageSize: 1 } }),
@@ -30,8 +39,25 @@ export function Layout() {
   });
 
   return (
-    <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
+    <div className="flex h-dvh flex-col lg:flex-row">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-2 lg:hidden">
+        <button className="btn-ghost relative size-10 p-0" onClick={() => setMenu(true)} aria-label="Відкрити меню" aria-expanded={menu}>
+          <Menu className="size-5" />
+          {(unread.data?.unreadTotal ?? 0) > 0 && <span className="absolute top-2 right-1.5 size-2 rounded-full bg-brand-700" aria-hidden />}
+        </button>
+        <img src="/favicon.svg" alt="" className="size-7" />
+        <div className="truncate text-sm font-semibold">{me?.organization?.name}</div>
+      </header>
+      {menu && <div className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setMenu(false)} />}
+      <aside
+        className={clsx(
+          'flex w-72 shrink-0 flex-col border-r border-slate-200 bg-white max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:max-w-[85vw] max-lg:transition-[translate,visibility] lg:w-60',
+          !menu && 'max-lg:invisible max-lg:-translate-x-full',
+        )}
+      >
+        <button className="btn-ghost absolute top-3.5 -right-12 size-10 bg-white p-0 lg:hidden" onClick={() => setMenu(false)} aria-label="Закрити меню">
+          <X className="size-5" />
+        </button>
         <div className="relative border-b border-slate-100 p-3">
           <button className="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-slate-50" onClick={() => setOrgMenu((v) => !v)}>
             <img src="/favicon.svg" alt="" className="size-8" />
@@ -58,14 +84,14 @@ export function Layout() {
             </div>
           )}
         </div>
-        <nav className="flex-1 space-y-0.5 p-3">
+        <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-3">
           {NAV.filter((n) => !n.min || hasRole(role, n.min)).map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
               end={n.to === '/'}
               className={({ isActive }) =>
-                clsx('flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium', isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900')
+                clsx('flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium max-lg:py-2.5 max-lg:text-base', isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900')
               }
             >
               <n.icon className="size-4" />
@@ -89,8 +115,8 @@ export function Layout() {
           </div>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[1400px] p-6">
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-[1400px] p-4 lg:p-6">
           <Outlet />
         </div>
       </main>

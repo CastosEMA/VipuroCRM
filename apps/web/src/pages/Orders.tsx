@@ -46,20 +46,20 @@ export function OrdersPage() {
       <PageHeader title="Замовлення" subtitle={orders.data ? `${orders.data.total} замовлень` : undefined} />
       <div className="card">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
-          <div className="relative w-72">
-            <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-slate-400" />
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-slate-400 max-md:top-3" />
             <input className="input pl-8" placeholder="Номер, ім'я, телефон, ТТН…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <select className="input w-52" value={shopId} onChange={(e) => update({ shopId: e.target.value || null })} aria-label="Магазин">
+          <select className="input sm:w-52" value={shopId} onChange={(e) => update({ shopId: e.target.value || null })} aria-label="Магазин">
             <option value="">Усі магазини</option>
             {shops.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <div className="flex flex-wrap gap-1">
+          <div className="flex gap-1 max-md:-mx-3 max-md:w-[calc(100%+1.5rem)] max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:px-3 md:flex-wrap">
             {STATUSES.map((s) => (
               <button
                 key={s}
                 onClick={() => toggle(s)}
-                className={clsx('rounded-full border px-2.5 py-1 text-xs font-medium', status.includes(s) ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50')}
+                className={clsx('shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium max-md:py-2', status.includes(s) ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50')}
               >
                 {STATUS_LABEL[s]}
               </button>
@@ -73,7 +73,7 @@ export function OrdersPage() {
           <Empty icon={<ShoppingBag className="size-8" />} title="Замовлень не знайдено" hint="Змініть фільтри або підключіть магазин у розділі «Магазини»." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="rows w-full">
               <thead className="bg-slate-50/60">
                 <tr>
                   <th className="th">Замовлення</th>
@@ -87,21 +87,21 @@ export function OrdersPage() {
               <tbody className={clsx(orders.isFetching && 'opacity-70')}>
                 {orders.data.items.map((o) => (
                   <tr key={o.id} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50" onClick={() => navigate(`/orders/${o.id}`)}>
-                    <td className="td">
+                    <td className="td grow">
                       <div className="font-medium">{o.number}</div>
                       <div className="text-xs text-slate-500">{fmtDate(o.placedAt)}</div>
                     </td>
-                    <td className="td"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /></td>
-                    <td className="td">
+                    <td className="td max-md:order-5"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /></td>
+                    <td className="td full max-md:order-3">
                       <div>{o.customerName}</div>
                       <div className="text-xs text-slate-500">{fmtPhone(o.customerPhone)}</div>
                     </td>
-                    <td className="td">
+                    <td className="td max-md:order-4">
                       <StatusBadge status={o.status} />
                       {o.trackingNumber && <div className="mt-0.5 text-xs text-slate-500">ТТН {o.trackingNumber}</div>}
                     </td>
-                    <td className="td text-xs text-slate-600">{PAYMENT_LABEL[o.paymentStatus]}</td>
-                    <td className="td text-right">
+                    <td className="td text-xs text-slate-600 max-md:order-6">{PAYMENT_LABEL[o.paymentStatus]}</td>
+                    <td className="td end text-right max-md:order-2">
                       <div className="font-medium tabular">{fmtMoney(o.total)}</div>
                       <div className="text-xs text-slate-500">{o._count.items} поз.</div>
                     </td>

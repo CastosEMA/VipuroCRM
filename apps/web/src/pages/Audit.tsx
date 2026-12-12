@@ -48,15 +48,15 @@ export function AuditPage() {
         ) : !log.data?.items.length ? (
           <Empty title="Поки що порожньо" hint="Тут з'являтимуться зміни статусів, залишків, магазинів і команди." />
         ) : (
-          <table className="w-full">
+          <table className="rows w-full">
             <thead className="bg-slate-50/60"><tr><th className="th">Коли</th><th className="th">Хто</th><th className="th">Дія</th><th className="th">Деталі</th></tr></thead>
             <tbody>
               {log.data?.items.map((e) => (
                 <tr key={e.id} className="border-t border-slate-100 align-top">
-                  <td className="td whitespace-nowrap text-slate-500">{fmtDate(e.createdAt)}</td>
+                  <td className="td full whitespace-nowrap text-slate-500">{fmtDate(e.createdAt)}</td>
                   <td className="td">{who(e.userId)}</td>
                   <td className="td">{ACTION_LABEL[e.action] ?? e.action}</td>
-                  <td className="td max-w-md truncate font-mono text-xs text-slate-500">{Object.keys(e.data).length ? JSON.stringify(e.data) : ''}</td>
+                  <td className="td max-w-md truncate max-md:max-w-full font-mono text-xs text-slate-500">{Object.keys(e.data).length ? JSON.stringify(e.data) : ''}</td>
                 </tr>
               ))}
             </tbody>

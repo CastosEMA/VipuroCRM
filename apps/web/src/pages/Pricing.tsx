@@ -83,7 +83,7 @@ function Plan() {
   return (
     <div className="card">
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3">
-        <select className="input w-56" value={shopId} onChange={(e) => { setShopId(e.target.value); setLimit(PAGE); }} aria-label="Магазин">
+        <select className="input sm:w-56" value={shopId} onChange={(e) => { setShopId(e.target.value); setLimit(PAGE); }} aria-label="Магазин">
           <option value="">Усі магазини</option>
           {shops.data?.map((s) => <option key={s.id} value={s.id}>{s.name} ({MARKETPLACE_LABEL[s.marketplace]})</option>)}
         </select>
@@ -101,10 +101,10 @@ function Plan() {
         <Empty title="Усе збігається" hint="Ціни й залишки на маркетплейсах такі, як у каталозі та пресетах." />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="rows w-full">
             <thead className="bg-slate-50/60">
               <tr>
-                {canSend && <th className="th w-8"><input type="checkbox" aria-label="Вибрати всі безпечні" checked={allSafe} onChange={() => setPicked(allSafe ? new Set() : new Set(safe.map((o) => o.listingId)))} /></th>}
+                {canSend && <th className="th keep w-8"><label><input type="checkbox" aria-label="Вибрати всі безпечні" checked={allSafe} onChange={() => setPicked(allSafe ? new Set() : new Set(safe.map((o) => o.listingId)))} /><span className="md:hidden">Вибрати всі безпечні</span></label></th>}
                 <th className="th">Оголошення</th><th className="th">Пресет</th><th className="th text-right">Ціна</th><th className="th text-right">Залишок</th><th className="th text-right">Чистими з продажу</th>
               </tr>
             </thead>
@@ -112,17 +112,17 @@ function Plan() {
               {rows.slice(0, limit).map((o) => (
                 <tr key={o.listingId} className="border-t border-slate-100 align-top">
                   {canSend && <td className="td"><input type="checkbox" aria-label={`Вибрати ${o.title}`} disabled={!isChanged(o)} checked={picked.has(o.listingId) && isChanged(o)} onChange={() => toggle(o.listingId)} /></td>}
-                  <td className="td">
-                    <div className="flex items-center gap-2"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /><span className="font-medium">{o.title}</span></div>
+                  <td className="td lead">
+                    <div className="flex items-center gap-2 max-md:flex-wrap max-md:gap-y-1"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /><span className="font-medium">{o.title}</span></div>
                     <div className="mt-0.5 text-xs text-slate-500">
                       <Link className="hover:underline" to={`/products/${o.product.id}`}>{o.product.name}</Link>{o.packSize > 1 && ` · ${o.packSize} шт у наборі`}
                     </div>
                     <OfferWarnings offer={o} />
                   </td>
-                  <td className="td text-sm text-slate-600">{o.manualPrice !== null ? 'ручна ціна' : (o.preset?.name ?? '—')}</td>
-                  <td className="td text-right whitespace-nowrap tabular"><Change from={fmtMoney(o.currentPrice, true)} to={o.priceChanged ? fmtMoney(o.newPrice!, true) : null} /></td>
-                  <td className="td text-right whitespace-nowrap tabular"><Change from={o.currentQuantity ?? 'не вказано'} to={o.quantityChanged ? o.newQuantity : null} /></td>
-                  <td className="td text-right whitespace-nowrap tabular"><Profit offer={o} /></td>
+                  <td data-label="Пресет" className="td text-sm text-slate-600">{o.manualPrice !== null ? 'ручна ціна' : (o.preset?.name ?? '—')}</td>
+                  <td data-label="Ціна" className="td text-right whitespace-nowrap tabular"><Change from={fmtMoney(o.currentPrice, true)} to={o.priceChanged ? fmtMoney(o.newPrice!, true) : null} /></td>
+                  <td data-label="Залишок" className="td text-right whitespace-nowrap tabular"><Change from={o.currentQuantity ?? 'не вказано'} to={o.quantityChanged ? o.newQuantity : null} /></td>
+                  <td data-label="Чистими" className="td text-right whitespace-nowrap tabular"><Profit offer={o} /></td>
                 </tr>
               ))}
             </tbody>

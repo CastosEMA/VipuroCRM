@@ -23,7 +23,7 @@ body {
 }
 
 @utility btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors max-md:min-h-10 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
 @utility btn-primary {
@@ -43,7 +43,7 @@ body {
   }
 
 @utility input {
-    @apply w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100;
+    @apply w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-base outline-none max-md:min-h-10 md:text-sm placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100;
   }
 
 @utility label {
@@ -62,3 +62,71 @@ body {
     @apply px-4 py-2.5 text-sm;
   }
 
+
+/* On a phone a table row becomes a compact card: cells wrap, and data-label replaces the column header. */
+@media (width < 48rem) {
+  table.rows,
+  .rows tbody {
+    display: block;
+  }
+  .rows thead th:not(.keep) {
+    display: none;
+  }
+  .rows thead,
+  .rows thead tr,
+  .rows th.keep {
+    display: block;
+    width: auto;
+  }
+  .rows thead:not(:has(.keep)) {
+    display: none;
+  }
+  .rows th.keep label {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    text-transform: none;
+  }
+  .rows tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.5rem 1.25rem;
+    padding: 0.75rem 1rem;
+  }
+  .rows tbody td {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .rows tbody td:empty {
+    display: none;
+  }
+  .rows tbody td.full {
+    flex: 1 0 100%;
+  }
+  /* Takes the line next to a checkbox or picture and pushes the rest below. */
+  .rows tbody td.lead {
+    flex: 1 1 75%;
+    min-width: 0;
+  }
+  .rows tbody td.end {
+    margin-left: auto;
+    text-align: right;
+  }
+  .rows tbody td.grow {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .rows tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 400;
+    color: var(--color-slate-500);
+  }
+}

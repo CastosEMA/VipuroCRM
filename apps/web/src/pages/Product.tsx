@@ -29,7 +29,7 @@ export function ProductPage() {
     <>
       <Link to="/products" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800"><ArrowLeft className="size-4" /> Товари</Link>
       <PageHeader title={p.name} subtitle={`Артикул ${p.sku}`} actions={canEdit && <button className="btn-secondary" onClick={() => setEditing(true)}>Редагувати</button>} />
-      <div className="mb-5 grid gap-3 sm:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Доступно" value={`${p.available} шт`} hint={p.stockReserved ? `${p.stockOnHand} на складі, ${p.stockReserved} у резерві` : undefined} />
         <Stat label="Ціна каталогу" value={fmtMoney(p.price, true)} />
         <Stat label="Собівартість" value={p.cost ? fmtMoney(p.cost, true) : 'не вказано'} hint={p.cost ? undefined : 'Без неї прибуток не порахувати'} />
@@ -40,23 +40,23 @@ export function ProductPage() {
         {!p.offers.length ? (
           <Empty title="Товар ще не зв'язаний з оголошеннями" action={<Link className="btn-primary" to="/products?tab=match">Зв'язати товари</Link>} />
         ) : (
-          <table className="w-full">
+          <table className="rows w-full">
             <thead className="bg-slate-50/60"><tr><th className="th">Оголошення</th><th className="th text-right">У наборі</th><th className="th text-right">Ціна зараз</th><th className="th text-right">За пресетом</th><th className="th text-right">Комісія</th><th className="th text-right">Чистими з продажу</th><th className="th text-right">Залишок там</th><th className="th" /></tr></thead>
             <tbody>
               {p.offers.map((o) => (
                 <tr key={o.listingId} className="border-t border-slate-100 align-top">
-                  <td className="td">
-                    <div className="flex items-center gap-2"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /><span className="font-medium">{o.title}</span>{o.url && <a href={o.url} target="_blank" rel="noreferrer" aria-label="Відкрити на маркетплейсі" className="text-slate-400 hover:text-brand-700"><ExternalLink className="size-3.5" /></a>}</div>
+                  <td className="td full">
+                    <div className="flex items-center gap-2 max-md:flex-wrap max-md:gap-y-1"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /><span className="font-medium">{o.title}</span>{o.url && <a href={o.url} target="_blank" rel="noreferrer" aria-label="Відкрити на маркетплейсі" className="text-slate-400 hover:text-brand-700"><ExternalLink className="size-3.5" /></a>}</div>
                     <div className="mt-0.5 text-xs text-slate-500">{o.externalSku ? `артикул там: ${o.externalSku}` : 'без артикула'}</div>
                     <OfferWarnings offer={o} />
                   </td>
-                  <td className="td text-right tabular">{o.packSize} шт</td>
-                  <td className="td text-right tabular">{fmtMoney(o.currentPrice, true)}</td>
-                  <td className="td text-right tabular">{o.newPrice === null ? <span className="text-slate-400">—</span> : fmtMoney(o.newPrice, true)}<div className="text-xs text-slate-500">{o.manualPrice !== null ? 'ручна' : o.preset?.name}</div></td>
-                  <td className="td text-right tabular">{o.commissionBp === null ? <span className="text-slate-400">—</span> : fmtPercent(o.commissionBp)}</td>
-                  <td className="td text-right tabular"><Profit offer={o} /></td>
-                  <td className="td text-right tabular">{o.currentQuantity ?? '—'}</td>
-                  <td className="td text-right">{canEdit && <button className="btn-ghost py-1 text-xs" onClick={() => setOffer(o)}>Налаштувати</button>}</td>
+                  <td data-label="У наборі" className="td text-right tabular">{o.packSize} шт</td>
+                  <td data-label="Ціна зараз" className="td text-right tabular">{fmtMoney(o.currentPrice, true)}</td>
+                  <td data-label="За пресетом" className="td text-right tabular">{o.newPrice === null ? <span className="text-slate-400">—</span> : fmtMoney(o.newPrice, true)}<div className="text-xs text-slate-500">{o.manualPrice !== null ? 'ручна' : o.preset?.name}</div></td>
+                  <td data-label="Комісія" className="td text-right tabular">{o.commissionBp === null ? <span className="text-slate-400">—</span> : fmtPercent(o.commissionBp)}</td>
+                  <td data-label="Чистими" className="td text-right tabular"><Profit offer={o} /></td>
+                  <td data-label="Залишок там" className="td text-right tabular">{o.currentQuantity ?? '—'}</td>
+                  <td className="td end text-right">{canEdit && <button className="btn-ghost max-md:border max-md:border-slate-200 py-1 text-xs" onClick={() => setOffer(o)}>Налаштувати</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -66,15 +66,15 @@ export function ProductPage() {
       <div className="card">
         <div className="border-b border-slate-100 px-5 py-3 font-medium">Рух товару</div>
         {!p.movements.length ? <div className="px-5 py-4 text-sm text-slate-500">Ще нічого не було.</div> : (
-          <table className="w-full">
+          <table className="rows w-full">
             <thead className="bg-slate-50/60"><tr><th className="th">Коли</th><th className="th">Що</th><th className="th text-right">Склад</th><th className="th text-right">Резерв</th></tr></thead>
             <tbody>
               {p.movements.map((m) => (
                 <tr key={m.id} className="border-t border-slate-100">
                   <td className="td text-sm text-slate-500">{fmtDate(m.createdAt)}</td>
-                  <td className="td text-sm">{m.orderId ? <Link className="text-brand-700 hover:underline" to={`/orders/${m.orderId}`}>{MOVEMENT[m.reason] ?? m.reason}</Link> : (MOVEMENT[m.reason] ?? m.reason)}{m.note && <span className="text-slate-500"> · {m.note}</span>}</td>
-                  <td className="td text-right tabular">{signed(m.deltaOnHand)}</td>
-                  <td className="td text-right tabular">{signed(m.deltaReserved)}</td>
+                  <td className="td full text-sm max-md:order-first">{m.orderId ? <Link className="text-brand-700 hover:underline" to={`/orders/${m.orderId}`}>{MOVEMENT[m.reason] ?? m.reason}</Link> : (MOVEMENT[m.reason] ?? m.reason)}{m.note && <span className="text-slate-500"> · {m.note}</span>}</td>
+                  <td data-label="Склад" className="td text-right tabular">{signed(m.deltaOnHand)}</td>
+                  <td data-label="Резерв" className="td text-right tabular">{signed(m.deltaReserved)}</td>
                 </tr>
               ))}
             </tbody>

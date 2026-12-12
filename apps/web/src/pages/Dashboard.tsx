@@ -36,7 +36,7 @@ export function DashboardPage() {
         actions={
           <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
             {PERIODS.map((p) => (
-              <button key={p} onClick={() => setDays(p)} className={`rounded-md px-3 py-1 text-sm ${p === days ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+              <button key={p} onClick={() => setDays(p)} className={`rounded-md px-3 py-1 text-sm whitespace-nowrap max-md:py-2 ${p === days ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
                 {p} днів
               </button>
             ))}
@@ -58,15 +58,15 @@ export function DashboardPage() {
             </div>
           )}
 
-          <div className="card p-5">
+          <div className="card p-4 sm:p-5">
             <div className="text-sm text-slate-500">Виручка за {days} днів (без скасованих)</div>
-            <div className="mt-1 text-5xl font-semibold tracking-tight tabular">{fmtMoney(data.revenue, true)}</div>
+            <div className="mt-1 text-4xl sm:text-5xl font-semibold tracking-tight tabular">{fmtMoney(data.revenue, true)}</div>
             <div className="mt-6">
               <RevenueChart data={data.daily} days={days} />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
             <Kpi label="Замовлень" value={String(data.orders)} />
             <Kpi label="Середній чек" value={fmtMoney(data.averageOrderValue, true)} />
             <Kpi label="Комісія маркетплейсів" value={fmtMoney(data.commission, true)} />
@@ -80,14 +80,14 @@ export function DashboardPage() {
               {data.byShop.length === 0 ? (
                 <Empty icon={<Store className="size-8" />} title="Ще немає замовлень" hint="Підключіть магазин, і замовлення підтягнуться автоматично." action={<Link to="/shops" className="btn-primary">Підключити магазин</Link>} />
               ) : (
-                <table className="w-full">
+                <table className="rows w-full">
                   <thead><tr><th className="th">Магазин</th><th className="th text-right">Замовлень</th><th className="th text-right">Виручка</th></tr></thead>
                   <tbody>
                     {data.byShop.map((s, i) => (
                       <tr key={s.shop?.id ?? i} className="border-t border-slate-100">
-                        <td className="td">{s.shop && <MarketplaceBadge marketplace={s.shop.marketplace} name={s.shop.name} />}</td>
-                        <td className="td text-right tabular">{s.orders}</td>
-                        <td className="td text-right font-medium tabular">{fmtMoney(s.revenue, true)}</td>
+                        <td className="td full">{s.shop && <MarketplaceBadge marketplace={s.shop.marketplace} name={s.shop.name} />}</td>
+                        <td data-label="Замовлень" className="td text-right tabular">{s.orders}</td>
+                        <td data-label="Виручка" className="td text-right font-medium tabular">{fmtMoney(s.revenue, true)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -128,7 +128,7 @@ function Kpi({ label, value, to }: { label: string; value: string; to?: string }
     </>
   );
   return to ? (
-    <Link to={to} className="card p-4 hover:border-slate-300">{body}</Link>
+    <Link to={to} className="card p-4 last:odd:max-lg:col-span-2 hover:border-slate-300">{body}</Link>
   ) : (
     <div className="card p-4">{body}</div>
   );

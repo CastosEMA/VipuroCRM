@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDay, fmtMoney } from '../lib/format';
 
 interface Point {
@@ -12,6 +12,16 @@ export function RevenueChart({ data, days }: { data: Point[]; days: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
 
+  // Drawn in real pixels, so labels stay readable on a phone.
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(760);
+  useEffect(() => {
+    if (!box.current) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e!.contentRect.width))));
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [asTable]);
+
   const series = useMemo(() => {
     const byDay = new Map(data.map((d) => [d.day, d]));
     const out: Point[] = [];
@@ -22,7 +32,6 @@ export function RevenueChart({ data, days }: { data: Point[]; days: number }) {
     return out;
   }, [data, days]);
 
-  const W = 760;
   const H = 220;
   const pad = { l: 64, r: 8, t: 12, b: 26 };
   const innerW = W - pad.l - pad.r;
@@ -32,9 +41,9 @@ export function RevenueChart({ data, days }: { data: Point[]; days: number }) {
   const top = Math.ceil(max / step) * step;
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
   const band = innerW / series.length;
-  const barW = Math.min(24, Math.max(2, band - 2));
+  const barW = Math.min(24, Math.max(1.5, band - 2));
   const y = (v: number) => pad.t + innerH - (v / top) * innerH;
-  const labelEvery = Math.ceil(series.length / 8);
+  const labelEvery = Math.ceil(series.length / Math.min(8, Math.max(2, Math.floor(innerW / 60))));
 
   if (asTable) {
     return (
@@ -60,7 +69,7 @@ export function RevenueChart({ data, days }: { data: Point[]; days: number }) {
 
   const h = hover !== null ? series[hover] : null;
   return (
-    <div className="relative">
+    <div className="relative" ref={box}>
       <button className="btn-ghost absolute -top-9 right-0 text-xs" onClick={() => setAsTable(true)}>Таблиця</button>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Виручка по днях за ${days} днів`} onMouseLeave={() => setHover(null)}>
         {ticks.map((t) => (
@@ -93,8 +102,8 @@ export function RevenueChart({ data, days }: { data: Point[]; days: number }) {
       </svg>
       {h && hover !== null && (
         <div
-          className="pointer-events-none absolute top-0 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"
-          style={{ left: `${((pad.l + hover * band + band / 2) / W) * 100}%`, transform: 'translateX(-50%)' }}
+          className="pointer-events-none absolute top-0 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg whitespace-nowrap"
+          style={{ left: Math.min(W - 70, Math.max(70, pad.l + hover * band + band / 2)), transform: 'translateX(-50%)' }}
         >
           <div className="font-medium">{fmtDay(h.day)}</div>
           <div className="tabular">{fmtMoney(h.revenue)} · {h.orders} замовл.</div>

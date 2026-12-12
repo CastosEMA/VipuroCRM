@@ -11,8 +11,8 @@ import { fmtMoney, hasRole, parseMoney } from '../lib/format';
 import type { Listing, Page, Product } from '../lib/types';
 
 const TABS = [
-  { id: 'catalog', label: 'Каталог і залишки' },
-  { id: 'listings', label: 'Товари на маркетплейсах' },
+  { id: 'catalog', label: 'Каталог' },
+  { id: 'listings', label: 'На маркетплейсах' },
   { id: 'match', label: 'Зв\'язати товари' },
 ] as const;
 
@@ -22,12 +22,12 @@ export function ProductsPage() {
   return (
     <>
       <PageHeader title="Товари і склад" />
-      <div className="mb-4 flex gap-1 border-b border-slate-200">
+      <div className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] border-b border-slate-200 max-md:-mx-4 max-md:px-4">
         {TABS.map(({ id: t, label }) => (
           <button
             key={t}
             onClick={() => setParams(t === 'catalog' ? {} : { tab: t })}
-            className={clsx('-mb-px border-b-2 px-3 py-2 text-sm font-medium', tab === t ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}
+            className={clsx('-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap', tab === t ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800')}
           >
             {label}
           </button>
@@ -55,8 +55,8 @@ function Catalog() {
   return (
     <div className="card">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
-        <input className="input w-72" placeholder="Назва або артикул…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
-        <select className="input w-44" value={stock} onChange={(e) => { setStock(e.target.value); setPage(1); }} aria-label="Залишок">
+        <input className="input sm:w-72" placeholder="Назва або артикул…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+        <select className="input sm:w-44" value={stock} onChange={(e) => { setStock(e.target.value); setPage(1); }} aria-label="Залишок">
           <option value="all">Усі залишки</option>
           <option value="low">Закінчуються (≤3)</option>
           <option value="out">Немає в наявності</option>
@@ -69,7 +69,7 @@ function Catalog() {
       ) : !list.data?.items.length ? (
         <Empty icon={<Boxes className="size-8" />} title="Каталог порожній" hint="Додайте товари з артикулами: товари з маркетплейсів з таким самим артикулом прив'яжуться автоматично, і склад почне резервуватися під замовлення." />
       ) : (
-        <table className="w-full">
+        <table className="rows w-full">
           <thead className="bg-slate-50/60">
             <tr>
               <th className="th">Товар</th><th className="th text-right">Ціна</th><th className="th text-right">Собівартість</th>
@@ -79,13 +79,13 @@ function Catalog() {
           <tbody>
             {list.data.items.map((p) => (
               <tr key={p.id} className="border-t border-slate-100">
-                <td className="td"><Link to={`/products/${p.id}`} className="font-medium hover:text-brand-700 hover:underline">{p.name}</Link><div className="text-xs text-slate-500">{p.sku} · {p._count?.listings ?? 0} на маркетплейсах</div></td>
-                <td className="td text-right tabular">{fmtMoney(p.price)}</td>
-                <td className="td text-right tabular text-slate-500">{fmtMoney(p.cost)}</td>
-                <td className="td text-right tabular">{p.stockOnHand}</td>
-                <td className="td text-right tabular text-slate-500">{p.stockReserved}</td>
-                <td className={clsx('td text-right font-semibold tabular', p.available <= 0 ? 'text-red-600' : p.available <= 3 ? 'text-amber-700' : '')}>{p.available}</td>
-                <td className="td text-right">{canEdit && <button className="btn-ghost py-1 text-xs" onClick={() => setAdjusting(p)}>Залишок</button>}</td>
+                <td className="td full"><Link to={`/products/${p.id}`} className="font-medium hover:text-brand-700 hover:underline">{p.name}</Link><div className="text-xs text-slate-500">{p.sku} · {p._count?.listings ?? 0} на маркетплейсах</div></td>
+                <td data-label="Ціна" className="td text-right tabular">{fmtMoney(p.price)}</td>
+                <td data-label="Собівартість" className="td text-right tabular text-slate-500">{fmtMoney(p.cost)}</td>
+                <td data-label="На складі" className="td text-right tabular">{p.stockOnHand}</td>
+                <td data-label="Резерв" className="td text-right tabular text-slate-500">{p.stockReserved}</td>
+                <td data-label="Доступно" className={clsx('td text-right font-semibold tabular', p.available <= 0 ? 'text-red-600' : p.available <= 3 ? 'text-amber-700' : '')}>{p.available}</td>
+                <td className="td end text-right">{canEdit && <button className="btn-ghost max-md:border max-md:border-slate-200 py-1 text-xs" onClick={() => setAdjusting(p)}>Залишок</button>}</td>
               </tr>
             ))}
           </tbody>
@@ -117,7 +117,7 @@ function CreateProduct({ open, onClose }: { open: boolean; onClose: () => void }
       <div className="space-y-3">
         <Field label="Артикул (SKU)" hint="З однаковим артикулом зв'яжеться сам, для різних є вкладка «Зв'язати товари»"><input className="input" value={f.sku} onChange={set('sku')} /></Field>
         <Field label="Назва"><input className="input" value={f.name} onChange={set('name')} /></Field>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Field label="Ціна, ₴"><input className="input" inputMode="decimal" value={f.price} onChange={set('price')} /></Field>
           <Field label="Собівартість, ₴"><input className="input" inputMode="decimal" value={f.cost} onChange={set('cost')} /></Field>
           <Field label="Залишок, шт"><input className="input" inputMode="numeric" value={f.stockOnHand} onChange={set('stockOnHand')} /></Field>
@@ -198,8 +198,8 @@ function Listings() {
   });
   return (
     <div className="card">
-      <div className="flex items-center gap-3 border-b border-slate-100 p-3">
-        <input className="input w-72" placeholder="Назва або артикул…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3">
+        <input className="input sm:w-72" placeholder="Назва або артикул…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={unlinked} onChange={(e) => { setUnlinked(e.target.checked); setPage(1); }} /> Тільки не пов'язані з каталогом</label>
         <div className="flex-1" />
         {canEdit && picked.size > 0 && <button className="btn-primary" disabled={toCatalog.isPending} onClick={() => toCatalog.mutate()}><PackagePlus className="size-4" /> Створити товари в каталозі ({picked.size})</button>}
@@ -209,13 +209,13 @@ function Listings() {
       ) : !list.data?.items.length ? (
         <Empty title="Немає товарів з маркетплейсів" hint="Вони підтягуються під час синхронізації магазинів." />
       ) : (
-        <table className="w-full">
-          <thead className="bg-slate-50/60"><tr>{canEdit && <th className="th w-8"><input type="checkbox" aria-label="Вибрати всі не пов'язані" disabled={!free.length} checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(free.map((l) => l.id)))} /></th>}<th className="th">Товар на маркетплейсі</th><th className="th">Магазин</th><th className="th text-right">Ціна</th><th className="th">Каталог</th></tr></thead>
+        <table className="rows w-full">
+          <thead className="bg-slate-50/60"><tr>{canEdit && <th className="th keep w-8"><label><input type="checkbox" aria-label="Вибрати всі не пов'язані" disabled={!free.length} checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(free.map((l) => l.id)))} /><span className="md:hidden">Вибрати всі</span></label></th>}<th className="th">Товар на маркетплейсі</th><th className="th">Магазин</th><th className="th text-right">Ціна</th><th className="th">Каталог</th></tr></thead>
           <tbody>
             {list.data.items.map((l) => (
               <tr key={l.id} className="border-t border-slate-100">
                 {canEdit && <td className="td"><input type="checkbox" aria-label={`Вибрати ${l.title}`} disabled={Boolean(l.product)} checked={picked.has(l.id)} onChange={() => setPicked((x) => { const n = new Set(x); if (!n.delete(l.id)) n.add(l.id); return n; })} /></td>}
-                <td className="td"><div className="font-medium">{l.title}</div><div className="text-xs text-slate-500">{l.externalSku ?? 'без артикула'} · {l.status}</div></td>
+                <td className="td lead"><div className="font-medium">{l.title}</div><div className="text-xs text-slate-500">{l.externalSku ?? 'без артикула'} · {l.status}</div></td>
                 <td className="td"><MarketplaceBadge marketplace={l.shop.marketplace} name={l.shop.name} /></td>
                 <td className="td text-right tabular">{fmtMoney(l.price)}</td>
                 <td className="td">
