@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { CheckCircle2, KeyRound, Lock, LockOpen, Pause, Play, Plus, RefreshCw, Store, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { HelpButton, Hint } from '../components/Hint';
 import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -45,6 +46,25 @@ export function ShopsPage() {
   );
 }
 
+/** What each button of a shop card does, for the hover hints and for the "?" on phones. */
+function shopHelp(shop: Shop) {
+  const mp = MARKETPLACE_LABEL[shop.marketplace];
+  return {
+    sync: `Забрати з ${mp} нові замовлення, чати й товари прямо зараз.${shop.syncEnabled ? ' CRM робить це й сама: чати щохвилини, замовлення раз на 2 хвилини, товари щогодини.' : ''}${shop.autoPushStock ? ' Після цього передасть туди залишки.' : ` На ${mp} нічого не змінює.`}`,
+    test: `Перевірити, чи пускає ${mp} цю CRM. Нічого не завантажує й не змінює.`,
+    token: `Токен – це ключ, з яким CRM заходить у ваш магазин на ${mp}. Натисніть, щоб замінити його, якщо старий перестав діяти.`,
+    toggle: shop.syncEnabled
+      ? `CRM перестане сама забирати дані з ${mp}, сповіщень про нове теж не буде. Магазин на ${mp} працює як завжди, дані в CRM залишаються.`
+      : `CRM знову сама забиратиме замовлення, чати й товари з ${mp}.`,
+    remove: `Прибрати магазин і всі його замовлення, чати й товари з CRM. На ${mp} нічого не зміниться. Спершу перепитає.`,
+    lock: shop.writeLocked
+      ? `Дозволити CRM міняти на ${mp} ціни, залишки, статуси й ТТН. Спершу перепитає.`
+      : `Заборонити CRM будь-що міняти на ${mp}, крім відповідей у чатах.`,
+    preset: `Правило, за яким CRM рахує ціну для цього магазину з ціни каталогу. Наприклад, «+10% і комісія зверху». Сам вибір нічого не міняє на ${mp}.`,
+    stock: `Після кожного оновлення замовлень CRM сама ставить на ${mp} кількість із вашого складу. Ціни не змінює.${shop.writeLocked ? ' Щоб увімкнути, спершу відкрийте магазин для змін.' : ''}`,
+  };
+}
+
 function ShopCard({ shop }: { shop: Shop }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -52,6 +72,8 @@ function ShopCard({ shop }: { shop: Shop }) {
   const [tokenOpen, setTokenOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: ['shops'] });
+  const help = shopHelp(shop);
+  const [isManager, isAdmin, isOwner] = [hasRole(role, 'MANAGER'), hasRole(role, 'ADMIN'), hasRole(role, 'OWNER')];
 
   const sync = useMutation({ mutationFn: () => api(`/shops/${shop.id}/sync`, { method: 'POST', body: {} }), onSuccess: () => { toast('Синхронізацію запущено'); setTimeout(refresh, 3000); }, onError: (e) => toast(errorMessage(e), 'error') });
   const toggle = useMutation({ mutationFn: () => api(`/shops/${shop.id}`, { method: 'PATCH', body: { syncEnabled: !shop.syncEnabled } }), onSuccess: refresh, onError: (e) => toast(errorMessage(e), 'error') });
@@ -94,7 +116,7 @@ function ShopCard({ shop }: { shop: Shop }) {
                 <div className="mt-0.5 flex flex-wrap items-center gap-1 text-sm">
                   {run.status === 'SUCCEEDED' ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : run.status === 'FAILED' ? <XCircle className="size-3.5 text-red-600" /> : <RefreshCw className="size-3.5 animate-spin text-slate-400" />}
                   <span>{fmtRelative(run.finishedAt ?? run.startedAt)}</span>
-                  {run.created + run.updated > 0 && <span className="text-xs text-slate-500">+{run.created}/{run.updated}</span>}
+                  {run.created + run.updated > 0 && <Hint text={`Востаннє: нових ${run.created}, оновлено ${run.updated}`}><span className="text-xs text-slate-500">+{run.created}/{run.updated}</span></Hint>}
                 </div>
               ) : (
                 <div className="mt-0.5 text-sm text-slate-400">ще не було</div>
@@ -106,15 +128,27 @@ function ShopCard({ shop }: { shop: Shop }) {
       <ShopLock shop={shop} onSaved={refresh} />
       {hasRole(role, 'ADMIN') && <ShopSelling shop={shop} onSaved={refresh} />}
       <div className="flex flex-wrap gap-2 p-3">
-        {hasRole(role, 'MANAGER') && <button className="btn-secondary" disabled={sync.isPending} onClick={() => sync.mutate()}><RefreshCw className="size-3.5" /> Синхронізувати</button>}
-        {hasRole(role, 'ADMIN') && (
+        {isManager && <Hint text={help.sync}><button className="btn-secondary" disabled={sync.isPending} onClick={() => sync.mutate()}><RefreshCw className="size-3.5" /> Синхронізувати</button></Hint>}
+        {isAdmin && (
           <>
-            <button className="btn-secondary" onClick={() => test.mutate()} disabled={test.isPending}>Перевірити</button>
-            <button className="btn-secondary" onClick={() => setTokenOpen(true)}><KeyRound className="size-3.5" /> Токен</button>
-            <button className="btn-secondary" onClick={() => toggle.mutate()}>{shop.syncEnabled ? <><Pause className="size-3.5" /> Пауза</> : <><Play className="size-3.5" /> Увімкнути</>}</button>
+            <Hint text={help.test}><button className="btn-secondary" onClick={() => test.mutate()} disabled={test.isPending}>Перевірити</button></Hint>
+            <Hint text={help.token}><button className="btn-secondary" onClick={() => setTokenOpen(true)}><KeyRound className="size-3.5" /> Токен</button></Hint>
+            <Hint text={help.toggle}><button className="btn-secondary" onClick={() => toggle.mutate()}>{shop.syncEnabled ? <><Pause className="size-3.5" /> Пауза</> : <><Play className="size-3.5" /> Увімкнути</>}</button></Hint>
           </>
         )}
-        {hasRole(role, 'OWNER') && <button className="btn-ghost ml-auto text-red-600" onClick={() => setDeleteOpen(true)} aria-label="Видалити"><Trash2 className="size-4" /></button>}
+        {isManager && (
+          <HelpButton
+            title="Що роблять ці кнопки"
+            items={[
+              { name: 'Синхронізувати', text: help.sync },
+              ...(isAdmin ? [{ name: 'Перевірити', text: help.test }, { name: 'Токен', text: help.token }, { name: shop.syncEnabled ? 'Пауза' : 'Увімкнути', text: help.toggle }] : []),
+              ...(isOwner || (isAdmin && !shop.writeLocked) ? [{ name: shop.writeLocked ? 'Відкрити' : 'Закрити', text: help.lock }] : []),
+              ...(isAdmin ? [{ name: 'Пресет цін', text: help.preset }, { name: 'Передавати залишки автоматично', text: help.stock }] : []),
+              ...(isOwner ? [{ name: 'Кошик', text: help.remove }] : []),
+            ]}
+          />
+        )}
+        {isOwner && <Hint text={help.remove} className="ml-auto"><button className="btn-ghost text-red-600" onClick={() => setDeleteOpen(true)} aria-label="Видалити"><Trash2 className="size-4" /></button></Hint>}
       </div>
       <TokenDialog shop={shop} open={tokenOpen} onClose={() => setTokenOpen(false)} />
       <DeleteDialog shop={shop} open={deleteOpen} onClose={() => setDeleteOpen(false)} />
@@ -142,8 +176,8 @@ function ShopLock({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
         <div className="text-xs text-slate-500">{shop.writeLocked ? 'CRM читає дані й відповідає в чатах, але не міняє ціни, залишки, статуси й ТТН' : 'CRM може міняти ціни, залишки, статуси й ТТН на маркетплейсі'}</div>
       </div>
       {shop.writeLocked
-        ? hasRole(role, 'OWNER') && <button className="btn-secondary" onClick={() => setAsking(true)}>Відкрити</button>
-        : hasRole(role, 'ADMIN') && <button className="btn-secondary" disabled={save.isPending} onClick={() => save.mutate(true)}>Закрити</button>}
+        ? hasRole(role, 'OWNER') && <Hint text={shopHelp(shop).lock}><button className="btn-secondary" onClick={() => setAsking(true)}>Відкрити</button></Hint>
+        : hasRole(role, 'ADMIN') && <Hint text={shopHelp(shop).lock}><button className="btn-secondary" disabled={save.isPending} onClick={() => save.mutate(true)}>Закрити</button></Hint>}
       <Modal open={asking} onClose={close} title={`Відкрити «${shop.name}» для змін?`} footer={<><button className="btn-secondary" onClick={close}>Скасувати</button><button className="btn-danger" disabled={!sure || save.isPending} onClick={() => save.mutate(false)}>Відкрити</button></>}>
         <div className="space-y-3 text-sm text-slate-600">
           <p>Дії працівників у CRM почнуть одразу змінювати справжній магазин: ціни, залишки, статуси замовлень і ТТН. Покупці це побачать.</p>
@@ -170,13 +204,13 @@ function ShopSelling({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
   const toZero = onSale.filter((o) => o.warnings.includes('ZERO_STOCK'));
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-slate-100 px-4 py-3 text-sm">
-      <label className="flex items-center gap-2">Пресет цін
+      <label className="flex items-center gap-2"><Hint text={shopHelp(shop).preset}>Пресет цін</Hint>
         <select className="input w-44" value={shop.presetId ?? ''} disabled={save.isPending} onChange={(e) => save.mutate({ presetId: e.target.value || null })}>
           <option value="">без пресету</option>
           {presets.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      <label className={clsx('flex items-center gap-2', shop.writeLocked && 'text-slate-400')}><input type="checkbox" checked={shop.autoPushStock} disabled={save.isPending || shop.writeLocked} onChange={() => (shop.autoPushStock ? save.mutate({ autoPushStock: false }) : setAsking(true))} /> Передавати залишки автоматично</label>
+      <Hint text={shopHelp(shop).stock}><label className={clsx('flex items-center gap-2', shop.writeLocked && 'text-slate-400')}><input type="checkbox" checked={shop.autoPushStock} disabled={save.isPending || shop.writeLocked} onChange={() => (shop.autoPushStock ? save.mutate({ autoPushStock: false }) : setAsking(true))} /> Передавати залишки автоматично</label></Hint>
       <Modal open={asking} onClose={() => setAsking(false)} title="Передавати залишки автоматично?" footer={<><button className="btn-secondary" onClick={() => setAsking(false)}>Скасувати</button><button className="btn-primary" disabled={!plan.data || save.isPending} onClick={() => save.mutate({ autoPushStock: true })}>Увімкнути</button></>}>
         <div className="space-y-2 text-sm text-slate-600">
           <p>Після кожної синхронізації замовлень CRM оновлюватиме кількість у зв'язаних оголошеннях. Продали на одному маркетплейсі, на іншому стане менше. Ціни не змінюються.</p>

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, FolderTree, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { Hint } from './Hint';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { hasRole } from '../lib/format';
@@ -39,7 +40,7 @@ export function Categories() {
   if (q.error) return <ErrorNote error={q.error} />;
   const { items, uncategorized, canSearchRozetka } = q.data;
   const unbound = items.filter((c) => !c.rozetka).length;
-  const fillButton = canEdit && uncategorized > 0 && <button className={items.length ? 'btn-secondary' : 'btn-primary'} disabled={fill.isPending} onClick={() => fill.mutate()}><Wand2 className="size-4" /> Взяти з маркетплейсів</button>;
+  const fillButton = canEdit && uncategorized > 0 && <Hint dot text="Створить категорії з ваших груп на Prom і Rozetka та розкладе по них товари без категорії. На маркетплейсах нічого не зміниться."><button className={items.length ? 'btn-secondary' : 'btn-primary'} disabled={fill.isPending} onClick={() => fill.mutate()}><Wand2 className="size-4" /> Взяти з маркетплейсів</button></Hint>;
   return (
     <div className="card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-3">

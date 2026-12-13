@@ -4,6 +4,7 @@ import { ArrowRight, Plus, Send, SlidersHorizontal, Tags, Trash2 } from 'lucide-
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Badge, Empty, ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
+import { Hint } from '../components/Hint';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { MARKETPLACE_LABEL, OFFER_WARNING, fmtMoney, fmtPercent, hasRole, parseMoney } from '../lib/format';
@@ -91,7 +92,7 @@ function Plan() {
         </select>
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} /> Тільки з відмінностями</label>
         <div className="flex-1" />
-        {canSend && <button className="btn-primary" disabled={!selected.length} onClick={() => setConfirming(true)}><Send className="size-4" /> Відправити{selected.length ? ` (${selected.length})` : ''}</button>}
+        {canSend && <Hint dot text="Поставити на маркетплейсах нові ціни й залишки для вибраних оголошень. Спершу покаже, що зміниться, і перепитає."><button className="btn-primary" disabled={!selected.length} onClick={() => setConfirming(true)}><Send className="size-4" /> Відправити{selected.length ? ` (${selected.length})` : ''}</button></Hint>}
       </div>
       {locked.length > 0 && <div className="border-b border-slate-100 p-3"><LockedNote>Закрито від змін: {locked.map((n) => `«${n}»`).join(', ')}. Ціни й залишки тут можна лише переглядати. <Link className="text-brand-700 hover:underline" to="/shops">Магазини</Link></LockedNote></div>}
       {plan.isPending ? (
@@ -108,7 +109,7 @@ function Plan() {
             <thead className="bg-slate-50/60">
               <tr>
                 {canSend && <th className="th keep w-8"><label><input type="checkbox" aria-label="Вибрати всі безпечні" checked={allSafe} onChange={() => setPicked(allSafe ? new Set() : new Set(safe.map((o) => o.listingId)))} /><span className="md:hidden">Вибрати всі безпечні</span></label></th>}
-                <th className="th">Оголошення</th><th className="th">Пресет</th><th className="th text-right">Ціна</th><th className="th text-right">Залишок</th><th className="th text-right">Чистими з продажу</th>
+                <th className="th">Оголошення</th><th className="th">Пресет</th><th className="th text-right">Ціна</th><th className="th text-right">Залишок</th><th className="th text-right"><Hint text="Скільки лишиться вам: ціна мінус комісія маркетплейсу й собівартість">Чистими з продажу</Hint></th>
               </tr>
             </thead>
             <tbody>

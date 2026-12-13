@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router';
 import { Categories, useCategories } from '../components/Categories';
 import { LinkSuggestions } from '../components/LinkSuggestions';
 import { Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, Pagination, useToast } from '../components/ui';
+import { Hint } from '../components/Hint';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtMoney, hasRole, parseMoney } from '../lib/format';
@@ -90,7 +91,7 @@ function Catalog() {
             <tr>
               {canPick && <th className="th keep w-8"><label className="flex items-center gap-2"><input type="checkbox" aria-label="Обрати всі на сторінці" checked={list.data.items.every((p) => selected.has(p.id))} onChange={(e) => setSelected(new Set(e.target.checked ? list.data!.items.map((p) => p.id) : []))} /><span className="md:hidden">Обрати всі</span></label></th>}
               <th className="th">Товар</th><th className="th text-right">Ціна</th><th className="th text-right">Собівартість</th>
-              <th className="th text-right">На складі</th><th className="th text-right">Резерв</th><th className="th text-right">Доступно</th><th className="th" />
+              <th className="th text-right"><Hint text="Скільки штук фізично лежить у вас">На складі</Hint></th><th className="th text-right"><Hint text="Уже замовлено, але ще не відправлено">Резерв</Hint></th><th className="th text-right"><Hint text="Скільки ще можна продати: на складі мінус резерв">Доступно</Hint></th><th className="th" />
             </tr>
           </thead>
           <tbody>
@@ -103,7 +104,7 @@ function Catalog() {
                 <td data-label="На складі" className="td text-right tabular">{p.stockOnHand}</td>
                 <td data-label="Резерв" className="td text-right tabular text-slate-500">{p.stockReserved}</td>
                 <td data-label="Доступно" className={clsx('td text-right font-semibold tabular', p.available <= 0 ? 'text-red-600' : p.available <= 3 ? 'text-amber-700' : '')}>{p.available}</td>
-                <td className="td end text-right">{canEdit && <button className="btn-ghost max-md:border max-md:border-slate-200 py-1 text-xs" onClick={() => setAdjusting(p)}>Залишок</button>}</td>
+                <td className="td end text-right">{canEdit && <Hint text="Змінити, скільки штук лежить на складі: прийшов товар, списали брак або перерахували"><button className="btn-ghost max-md:border max-md:border-slate-200 py-1 text-xs" onClick={() => setAdjusting(p)}>Залишок</button></Hint>}</td>
               </tr>
             ))}
           </tbody>
@@ -246,7 +247,7 @@ function Listings() {
         <input className="input sm:w-72" placeholder="Назва або артикул…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={unlinked} onChange={(e) => { setUnlinked(e.target.checked); setPage(1); }} /> Тільки не пов'язані з каталогом</label>
         <div className="flex-1" />
-        {canEdit && picked.size > 0 && <button className="btn-primary" disabled={toCatalog.isPending} onClick={() => toCatalog.mutate()}><PackagePlus className="size-4" /> Створити товари в каталозі ({picked.size})</button>}
+        {canEdit && picked.size > 0 && <Hint dot text="Створить у CRM товари з вибраних оголошень і одразу прив'яже їх. На маркетплейсі нічого не зміниться."><button className="btn-primary" disabled={toCatalog.isPending} onClick={() => toCatalog.mutate()}><PackagePlus className="size-4" /> Створити товари в каталозі ({picked.size})</button></Hint>}
       </div>
       {list.isPending ? (
         <Loading />
@@ -264,9 +265,9 @@ function Listings() {
                 <td className="td text-right tabular">{fmtMoney(l.price)}</td>
                 <td className="td">
                   {l.product ? (
-                    <span className="text-sm"><Link className="hover:underline" to={`/products/${l.product.id}`}>{l.product.sku}</Link>{l.packSize > 1 && <span className="text-slate-500"> × {l.packSize} шт</span>} {hasRole(role, 'MANAGER') && <button className="btn-ghost ml-1 px-1 py-0 text-xs" onClick={() => unlink.mutate(l.id)}>відв'язати</button>}</span>
+                    <span className="text-sm"><Link className="hover:underline" to={`/products/${l.product.id}`}>{l.product.sku}</Link>{l.packSize > 1 && <span className="text-slate-500"> × {l.packSize} шт</span>} {hasRole(role, 'MANAGER') && <Hint text="Роз'єднати оголошення й товар: CRM більше не рахуватиме для нього ціну й склад. Нічого не видаляє."><button className="btn-ghost ml-1 px-1 py-0 text-xs" onClick={() => unlink.mutate(l.id)}>відв'язати</button></Hint>}</span>
                   ) : hasRole(role, 'MANAGER') ? (
-                    <button className="btn-secondary py-1 text-xs" onClick={() => setLinking(l)}><Link2 className="size-3.5" /> Прив'язати</button>
+                    <Hint text="Показати CRM, який це товар із вашого каталогу. Тоді склад буде спільний для Prom і Rozetka, а CRM порахує прибуток."><button className="btn-secondary py-1 text-xs" onClick={() => setLinking(l)}><Link2 className="size-3.5" /> Прив'язати</button></Hint>
                   ) : (
                     <span className="text-xs text-slate-400">не пов'язано</span>
                   )}
