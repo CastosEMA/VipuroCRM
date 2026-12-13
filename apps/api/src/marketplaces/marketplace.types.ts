@@ -200,6 +200,18 @@ export class MarketplaceBlockedError extends MarketplaceError {
   }
 }
 
+/** The owner keeps this shop read-only: nothing was sent to the marketplace. */
+export class ShopLockedError extends MarketplaceError {
+  constructor(shopName: string) {
+    super(`Магазин «${shopName}» закрито від змін, на маркетплейс нічого не відправлено. Відкрити його може власник у розділі «Магазини».`, 400, false);
+    this.name = 'ShopLockedError';
+  }
+}
+
+export function assertWritable(shop: { name: string; writeLocked: boolean }) {
+  if (shop.writeLocked) throw new ShopLockedError(shop.name);
+}
+
 export class MarketplaceUnsupportedError extends MarketplaceError {
   constructor(what: string) {
     super(`Not supported by this marketplace: ${what}`, 400, false);

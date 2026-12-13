@@ -148,6 +148,8 @@ model Shop {
   presetId             String?      @db.Uuid
   /// Opt-in: push available quantity to the marketplace after every order sync.
   autoPushStock        Boolean      @default(false)
+  /// While true the CRM never changes prices, stock, statuses or tracking on the marketplace. Chat replies still go out. Only an owner unlocks.
+  writeLocked          Boolean      @default(true)
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

@@ -27,8 +27,11 @@ const listing = (over: Partial<NormalizedListing>): NormalizedListing => ({
 async function setup() {
   const { token } = await registerOrg(app);
   const h = auth(token);
-  const shop = async (marketplace: string) =>
-    (await api().post('/api/shops').set(h).send({ marketplace, name: marketplace, credentials: { apiToken: 'x'.repeat(40) } }).expect(201)).body.id as string;
+  const shop = async (marketplace: string) => {
+    const id = (await api().post('/api/shops').set(h).send({ marketplace, name: marketplace, credentials: { apiToken: 'x'.repeat(40) } }).expect(201)).body.id as string;
+    await api().patch(`/api/shops/${id}`).set(h).send({ writeLocked: false }).expect(200);
+    return id;
+  };
   const promId = await shop('PROM');
   const rozetkaId = await shop('ROZETKA');
   const product = (await api().post('/api/products').set(h).send({ sku: 'GLASS-15', name: 'Захисне скло iPhone 15', price: 20000, cost: 6000, stockOnHand: 10 }).expect(201)).body.id as string;

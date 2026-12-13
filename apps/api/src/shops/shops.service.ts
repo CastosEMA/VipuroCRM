@@ -1,6 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
-import type { AuthContext } from '../auth/auth.types.js';
+import { type AuthContext, hasRole } from '../auth/auth.types.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Marketplace, SyncKind } from '../generated/prisma/enums.js';
@@ -20,6 +20,7 @@ const PUBLIC_SELECT = {
   syncState: true,
   presetId: true,
   autoPushStock: true,
+  writeLocked: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -76,7 +77,7 @@ export class ShopsService {
     return shop;
   }
 
-  async update(auth: AuthContext, id: string, input: { name?: string; syncEnabled?: boolean; credentials?: unknown; presetId?: string | null; autoPushStock?: boolean }) {
+  async update(auth: AuthContext, id: string, input: { name?: string; syncEnabled?: boolean; credentials?: unknown; presetId?: string | null; autoPushStock?: boolean; writeLocked?: boolean }) {
     const current = await this.prisma.shop.findFirst({ where: { id, organizationId: auth.organizationId } });
     if (!current) throw new NotFoundException('Shop not found');
     const data: Record<string, unknown> = {};
@@ -84,7 +85,15 @@ export class ShopsService {
     if (input.syncEnabled !== undefined) data.syncEnabled = input.syncEnabled;
     if (input.presetId) await this.pricing.ensurePreset(auth.organizationId, input.presetId);
     if (input.presetId !== undefined) data.presetId = input.presetId;
+    const locked = input.writeLocked ?? current.writeLocked;
+    if (input.writeLocked !== undefined) {
+      if (!input.writeLocked && !hasRole(auth.role, 'OWNER')) throw new ForbiddenException('Відкрити магазин для змін може лише власник');
+      data.writeLocked = input.writeLocked;
+      // So that unlocking later never silently resumes the automatic push.
+      if (input.writeLocked) data.autoPushStock = false;
+    }
     if (input.autoPushStock !== undefined) {
+      if (input.autoPushStock && locked) throw new BadRequestException('Магазин закрито від змін. Спершу власник має його відкрити.');
       if (input.autoPushStock && !this.registry.get(current.marketplace).capabilities.listingsPush) throw new BadRequestException('This marketplace does not accept stock updates');
       data.autoPushStock = input.autoPushStock;
     }
@@ -101,7 +110,7 @@ export class ShopsService {
       action: 'shop.updated',
       entityType: 'Shop',
       entityId: id,
-      data: { name: input.name, syncEnabled: input.syncEnabled, presetId: input.presetId, autoPushStock: input.autoPushStock, credentialsChanged: input.credentials !== undefined },
+      data: { name: input.name, syncEnabled: input.syncEnabled, presetId: input.presetId, autoPushStock: input.autoPushStock, writeLocked: input.writeLocked, credentialsChanged: input.credentials !== undefined },
     });
     await this.scheduler.ensure(shop);
     return shop;

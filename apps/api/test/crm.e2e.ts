@@ -17,6 +17,7 @@ const api = () => request(app.getHttpServer());
 
 async function connectShop(token: string, name = 'Prom main') {
   const res = await api().post('/api/shops').set(auth(token)).send({ marketplace: 'PROM', name, credentials: { apiToken: 'x'.repeat(40) } }).expect(201);
+  await api().patch(`/api/shops/${res.body.id}`).set(auth(token)).send({ writeLocked: false }).expect(200);
   return res.body.id as string;
 }
 

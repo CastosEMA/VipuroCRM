@@ -182,7 +182,7 @@ export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
 
   private async call<T>(creds: PromCredentials, method: 'GET' | 'POST', path: string, query?: Record<string, string | number | undefined>, body?: unknown): Promise<T> {
     const data = await requestJson<T & { error?: unknown }>(
-      { method, url: `${BASE}${path}`, query, body, headers: { Authorization: `Bearer ${creds.apiToken}`, 'X-LANGUAGE': 'uk' } },
+      { method, url: `${BASE}${path}`, query, body, once: path === '/chat/send_message', headers: { Authorization: `Bearer ${creds.apiToken}`, 'X-LANGUAGE': 'uk' } },
       this.httpOptions,
     );
     // Prom sometimes reports errors with HTTP 200 and an "error" field.

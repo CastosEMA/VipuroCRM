@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, Lock, X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { MARKETPLACE_LABEL, MARKETPLACE_TONE, STATUS_LABEL, STATUS_TONE } from '../lib/format';
 import type { Marketplace, OrderStatus } from '../lib/types';
@@ -114,6 +114,16 @@ interface Toast {
 }
 const ToastCtx = createContext<(text: string, tone?: Toast['tone']) => void>(() => {});
 export const useToast = () => useContext(ToastCtx);
+
+/** Shown where a change would go to a marketplace but the owner keeps the shop read-only. */
+export function LockedNote({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-600">
+      <Lock className="mt-0.5 size-4 shrink-0" />
+      <div>{children}</div>
+    </div>
+  );
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);

@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { ArrowRight, Plus, Send, SlidersHorizontal, Tags, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
+import { Badge, Empty, ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { MARKETPLACE_LABEL, OFFER_WARNING, fmtMoney, fmtPercent, hasRole, parseMoney } from '../lib/format';
@@ -47,10 +47,12 @@ function Plan() {
   const plan = useQuery({ queryKey: ['pricing', 'plan', shopId], queryFn: () => api<Offer[]>('/pricing/plan', { query: { shopId } }) });
 
   const isChanged = (o: Offer) => o.priceChanged || o.quantityChanged;
+  const canPick = (o: Offer) => isChanged(o) && !o.shop.writeLocked;
+  const locked = [...new Set((plan.data ?? []).filter((o) => o.shop.writeLocked).map((o) => o.shop.name))];
   const rows = useMemo(() => (plan.data ?? []).filter((o) => !onlyChanged || isChanged(o)), [plan.data, onlyChanged]);
-  const selected = rows.filter((o) => picked.has(o.listingId) && isChanged(o));
+  const selected = rows.filter((o) => picked.has(o.listingId) && canPick(o));
   // Selling at a loss, a huge jump or vanishing from sale is picked one by one, never by "select all".
-  const safe = rows.filter((o) => isChanged(o) && !o.warnings.some((w) => w === 'LOSS' || w === 'BIG_CHANGE' || w === 'ZERO_STOCK'));
+  const safe = rows.filter((o) => canPick(o) && !o.warnings.some((w) => w === 'LOSS' || w === 'BIG_CHANGE' || w === 'ZERO_STOCK'));
   const allSafe = safe.length > 0 && safe.every((o) => picked.has(o.listingId));
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
 
@@ -91,6 +93,7 @@ function Plan() {
         <div className="flex-1" />
         {canSend && <button className="btn-primary" disabled={!selected.length} onClick={() => setConfirming(true)}><Send className="size-4" /> Відправити{selected.length ? ` (${selected.length})` : ''}</button>}
       </div>
+      {locked.length > 0 && <div className="border-b border-slate-100 p-3"><LockedNote>Закрито від змін: {locked.map((n) => `«${n}»`).join(', ')}. Ціни й залишки тут можна лише переглядати. <Link className="text-brand-700 hover:underline" to="/shops">Магазини</Link></LockedNote></div>}
       {plan.isPending ? (
         <Loading />
       ) : plan.error ? (
@@ -111,7 +114,7 @@ function Plan() {
             <tbody>
               {rows.slice(0, limit).map((o) => (
                 <tr key={o.listingId} className="border-t border-slate-100 align-top">
-                  {canSend && <td className="td"><input type="checkbox" aria-label={`Вибрати ${o.title}`} disabled={!isChanged(o)} checked={picked.has(o.listingId) && isChanged(o)} onChange={() => toggle(o.listingId)} /></td>}
+                  {canSend && <td className="td"><input type="checkbox" aria-label={`Вибрати ${o.title}`} disabled={!canPick(o)} checked={picked.has(o.listingId) && canPick(o)} onChange={() => toggle(o.listingId)} /></td>}
                   <td className="td lead">
                     <div className="flex items-center gap-2 max-md:flex-wrap max-md:gap-y-1"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /><span className="font-medium">{o.title}</span></div>
                     <div className="mt-0.5 text-xs text-slate-500">

@@ -21,6 +21,8 @@ export interface ShopRef {
   id: string;
   name: string;
   marketplace: Marketplace;
+  /** Sent only where the CRM could change something on the marketplace. */
+  writeLocked?: boolean;
 }
 
 export interface SyncRun {
@@ -41,6 +43,7 @@ export interface Shop extends ShopRef {
   syncEnabled: boolean;
   presetId: string | null;
   autoPushStock: boolean;
+  writeLocked: boolean;
   createdAt: string;
   _count?: { orders: number; conversations: number; listings: number };
   lastRuns?: SyncRun[];

@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Package, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ErrorNote, Field, Loading, MarketplaceBadge, Modal, StatusBadge, useToast } from '../components/ui';
+import { Messengers } from '../components/Messengers';
+import { ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, StatusBadge, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { PAYMENT_LABEL, STATUS_ACTION, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone } from '../lib/format';
 import type { MarketplaceInfo, OrderDetail, OrderEvent, OrderStatus } from '../lib/types';
@@ -72,18 +73,24 @@ export function OrderPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {o.allowedTransitions
+          {!o.shop.writeLocked && o.allowedTransitions
             .filter((s) => s !== 'CANCELED')
             .map((s) => (
               <button key={s} className="btn-primary" disabled={status.isPending} onClick={() => status.mutate({ status: s })}>
                 {STATUS_ACTION[s]}
               </button>
             ))}
-          {o.allowedTransitions.includes('CANCELED') && (
+          {!o.shop.writeLocked && o.allowedTransitions.includes('CANCELED') && (
             <button className="btn-secondary text-red-600" onClick={() => setCancelOpen(true)}>Скасувати</button>
           )}
         </div>
       </div>
+
+      {o.shop.writeLocked && (
+        <div className="mb-5">
+          <LockedNote>Магазин «{o.shop.name}» закрито від змін. Статус і ТТН міняйте в кабінеті маркетплейсу, CRM підтягне їх сама. <Link className="text-brand-700 hover:underline" to="/shops">Магазини</Link></LockedNote>
+        </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
@@ -156,6 +163,7 @@ export function OrderPage() {
             <div className="space-y-1 text-sm">
               <div className="font-medium">{o.customerName}</div>
               <div>{fmtPhone(o.customerPhone)}</div>
+              <div className="py-1"><Messengers phone={o.customerPhone} /></div>
               {o.customerEmail && <div className="text-slate-600">{o.customerEmail}</div>}
               {o.customerNote && <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">«{o.customerNote}»</div>}
               {o.customer && (
@@ -172,15 +180,15 @@ export function OrderPage() {
               {o.deliveryAddress && <div className="text-slate-600">{o.deliveryAddress}</div>}
               <div className="pt-2 text-slate-500">Оплата: {o.paymentMethod ?? '—'} · <b className="text-slate-700">{PAYMENT_LABEL[o.paymentStatus]}</b></div>
             </div>
-            <div className="mt-4 border-t border-slate-100 pt-4">
+            {(o.trackingNumber || !o.shop.writeLocked) && <div className="mt-4 border-t border-slate-100 pt-4">
               {o.trackingNumber && <div className="mb-2 text-sm">ТТН: <b className="tabular">{o.trackingNumber}</b></div>}
-              <Field label={o.trackingNumber ? 'Змінити ТТН' : 'Номер ТТН'}>
+              {!o.shop.writeLocked && <Field label={o.trackingNumber ? 'Змінити ТТН' : 'Номер ТТН'}>
                 <div className="flex gap-2">
                   <input className="input" value={ttn} onChange={(e) => setTtn(e.target.value)} placeholder="20450000000000" />
                   <button className="btn-secondary" disabled={ttn.trim().length < 6 || tracking.isPending} onClick={() => tracking.mutate()}>Зберегти</button>
                 </div>
-              </Field>
-            </div>
+              </Field>}
+            </div>}
           </div>
         </div>
       </div>

@@ -39,6 +39,17 @@ describe('requestJson', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it('never repeats a one-time request the marketplace may have accepted', async () => {
+    const post = { method: 'POST' as const, url: 'https://x.test/msg', body: {}, once: true };
+    for (const fail of [vi.fn().mockRejectedValue(new Error('socket hang up')), vi.fn().mockImplementation(async () => res(502, {}))]) {
+      expect(await requestJson(post, { fetchImpl: fail, sleep }).catch((e) => e)).toMatchObject({ retryable: true });
+      expect(fail).toHaveBeenCalledTimes(1);
+    }
+    // 429 means it was turned away, so waiting and trying again is safe.
+    const limited = vi.fn().mockResolvedValueOnce(res(429, {})).mockResolvedValueOnce(res(200, { ok: true }));
+    await expect(requestJson(post, { fetchImpl: limited, sleep })).resolves.toEqual({ ok: true });
+  });
+
   it('serializes query params and skips empty ones', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(res(200, {}));
     await requestJson({ method: 'GET', url: 'https://x.test/a', query: { a: 1, b: undefined, c: '' } }, { fetchImpl, sleep });

@@ -6,6 +6,8 @@ export interface HttpRequest {
   query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
   headers?: Record<string, string>;
+  /** Not safe to repeat (a chat message): never re-sent when the marketplace may have already accepted it. */
+  once?: boolean;
 }
 
 export interface HttpClientOptions {
@@ -40,7 +42,7 @@ export async function requestJson<T>(req: HttpRequest, opts: HttpClientOptions =
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
-      if (attempt < maxRetries) {
+      if (attempt < maxRetries && !req.once) {
         await sleep(backoff(attempt));
         continue;
       }
@@ -56,7 +58,7 @@ export async function requestJson<T>(req: HttpRequest, opts: HttpClientOptions =
 
     if (res.status === 401 || res.status === 403) throw new MarketplaceAuthError();
 
-    if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
+    if ((res.status === 429 || (res.status >= 500 && !req.once)) && attempt < maxRetries) {
       const retryAfter = Number(res.headers.get('retry-after'));
       await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 120_000) : backoff(attempt));
       continue;

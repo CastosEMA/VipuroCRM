@@ -5,6 +5,7 @@ import type { AuthContext } from '../auth/auth.types.js';
 import { pageQuery, toSkipTake } from '../common/pagination.js';
 import { ZodPipe } from '../common/zod.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { MarketplaceError } from '../marketplaces/marketplace.types.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ShopCredentialsService } from '../shops/shop-credentials.service.js';
 
@@ -89,7 +90,13 @@ export class ConversationsService {
       return updated;
     } catch (err) {
       await this.prisma.message.update({ where: { id: message.id }, data: { delivery: 'FAILED' } });
-      throw new BadGatewayException(`Message was not delivered: ${(err as Error).message}`);
+      // A dropped connection or a 5xx may come after the marketplace has already accepted the message.
+      const unsure = err instanceof MarketplaceError && err.retryable && err.status !== 429;
+      throw new BadGatewayException(
+        unsure
+          ? 'Невідомо, чи повідомлення дійшло: маркетплейс не відповів. Зачекайте хвилину й перевірте чат, перш ніж надсилати ще раз.'
+          : `Повідомлення не надіслано. ${(err as Error).message}`,
+      );
     }
   }
 

@@ -7,7 +7,7 @@ import { toSkipTake } from '../common/pagination.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderStatus } from '../generated/prisma/enums.js';
-import { MarketplaceAuthError, MarketplaceError } from '../marketplaces/marketplace.types.js';
+import { assertWritable, MarketplaceAuthError, MarketplaceError } from '../marketplaces/marketplace.types.js';
 import { ShopCredentialsService } from '../shops/shop-credentials.service.js';
 import { StockService } from '../stock/stock.service.js';
 import { ORDER_TRANSITIONS, canTransition } from './order-status.js';
@@ -78,7 +78,7 @@ export class OrdersService {
       where: { id, organizationId },
       omit: { raw: true },
       include: {
-        shop: { select: { id: true, name: true, marketplace: true } },
+        shop: { select: { id: true, name: true, marketplace: true, writeLocked: true } },
         customer: { select: { id: true, name: true, phone: true, email: true, _count: { select: { orders: true } } } },
         items: { include: { product: { select: { id: true, sku: true, name: true, cost: true, stockOnHand: true, stockReserved: true } } } },
         events: { orderBy: { createdAt: 'desc' } },
@@ -126,9 +126,10 @@ export class OrdersService {
       throw new BadRequestException(`Cannot move order from ${order.status} to ${input.status}`);
     }
 
-    const { adapter, creds } = await this.shops.forShop(auth.organizationId, order.shopId);
+    const { shop, adapter, creds } = await this.shops.forShop(auth.organizationId, order.shopId);
     let externalStatus = order.externalStatus;
     try {
+      assertWritable(shop);
       const pushed = await adapter.pushOrderStatus(creds, order.externalId, input.status, { cancelReason: input.cancelReason, cancelText: input.cancelText, trackingNumber: order.trackingNumber });
       if (pushed) externalStatus = pushed;
     } catch (err) {
@@ -148,10 +149,11 @@ export class OrdersService {
 
   async setTracking(auth: AuthContext, id: string, input: z.infer<typeof trackingBody>) {
     const order = await this.findOwned(auth.organizationId, id);
-    const { adapter, creds } = await this.shops.forShop(auth.organizationId, order.shopId);
+    const { shop, adapter, creds } = await this.shops.forShop(auth.organizationId, order.shopId);
     const provider = input.provider ?? order.deliveryProvider ?? null;
     if (adapter.capabilities.tracking) {
       try {
+        assertWritable(shop);
         await adapter.pushTracking(creds, order.externalId, input.trackingNumber, provider);
       } catch (err) {
         throw await this.marketplaceFailure(err, order.shopId);

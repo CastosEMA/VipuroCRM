@@ -5,11 +5,11 @@ import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { MarketplaceRegistry } from '../marketplaces/marketplace.registry.js';
-import { type ListingUpdate, MarketplaceAuthError, MarketplaceError } from '../marketplaces/marketplace.types.js';
+import { assertWritable, type ListingUpdate, MarketplaceAuthError, MarketplaceError } from '../marketplaces/marketplace.types.js';
 import { computePrice, computeProfit, computeQuantity, isBigPriceChange } from './pricing.rules.js';
 
 const listingInclude = {
-  shop: { select: { id: true, name: true, marketplace: true, preset: true, autoPushStock: true } },
+  shop: { select: { id: true, name: true, marketplace: true, preset: true, autoPushStock: true, writeLocked: true } },
   product: { select: { id: true, sku: true, name: true, price: true, cost: true, stockOnHand: true, stockReserved: true } },
   preset: true,
 } satisfies Prisma.ListingInclude;
@@ -25,7 +25,7 @@ export interface OfferPlan {
   externalId: string;
   externalSku: string | null;
   status: string;
-  shop: { id: string; name: string; marketplace: string };
+  shop: { id: string; name: string; marketplace: string; writeLocked: boolean };
   product: { id: string; sku: string; name: string };
   packSize: number;
   preset: { id: string; name: string; inherited: boolean } | null;
@@ -116,8 +116,8 @@ export class PricingService {
    * the shop gets the quantity that is really free. Prices are never touched here.
    */
   async syncStock(shopId: string): Promise<{ updated: number; failed: number }> {
-    const shop = await this.prisma.shop.findUnique({ where: { id: shopId }, select: { organizationId: true, autoPushStock: true, status: true } });
-    if (!shop?.autoPushStock || shop.status !== 'ACTIVE') return { updated: 0, failed: 0 };
+    const shop = await this.prisma.shop.findUnique({ where: { id: shopId }, select: { organizationId: true, autoPushStock: true, writeLocked: true, status: true } });
+    if (!shop?.autoPushStock || shop.writeLocked || shop.status !== 'ACTIVE') return { updated: 0, failed: 0 };
     const refused = new Map(
       (await this.prisma.listing.findMany({ where: { shopId, pushError: { not: null } }, select: { id: true, pushedQuantity: true } })).map((l) => [l.id, l.pushedQuantity]),
     );
@@ -134,6 +134,7 @@ export class PricingService {
 
   private async push(shopId: string, rows: { plan: OfferPlan; price?: number; quantity?: number }[]) {
     const shop = await this.prisma.shop.findUniqueOrThrow({ where: { id: shopId } });
+    assertWritable(shop); // the last gate before prices and stock leave the CRM
     const adapter = this.registry.get(shop.marketplace);
     if (!adapter.capabilities.listingsPush) throw new BadRequestException('Цей маркетплейс не дозволяє змінювати товари через API');
     const updates: ListingUpdate[] = rows.map((r) => ({
@@ -249,7 +250,7 @@ function planOffer(l: ListingWithRefs, product: NonNullable<ListingWithRefs['pro
     externalId: l.externalId,
     externalSku: l.externalSku,
     status: l.status,
-    shop: { id: l.shop.id, name: l.shop.name, marketplace: l.shop.marketplace },
+    shop: { id: l.shop.id, name: l.shop.name, marketplace: l.shop.marketplace, writeLocked: l.shop.writeLocked },
     product: { id: product.id, sku: product.sku, name: product.name },
     packSize: l.packSize,
     preset: preset ? { id: preset.id, name: preset.name, inherited: !l.preset } : null,

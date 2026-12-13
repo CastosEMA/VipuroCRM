@@ -256,7 +256,7 @@ export class RozetkaAdapter implements MarketplaceAdapter<RozetkaCredentials> {
   /** Errors come as HTTP 200 with success=false, so a bad token is recognised by its code. */
   private async send<T>(creds: RozetkaCredentials, method: HttpRequest['method'], path: string, query?: HttpRequest['query'], body?: unknown) {
     const res = await requestJson<Envelope<T>>(
-      { method, url: `${BASE}${path}`, query, body, headers: { Authorization: `Bearer ${creds.apiToken}`, 'Content-Language': 'uk' } },
+      { method, url: `${BASE}${path}`, query, body, once: path === '/messages/create', headers: { Authorization: `Bearer ${creds.apiToken}`, 'Content-Language': 'uk' } },
       this.httpOptions,
     );
     if (!res?.success && AUTH_CODES.has(Number(res?.errors?.code))) {

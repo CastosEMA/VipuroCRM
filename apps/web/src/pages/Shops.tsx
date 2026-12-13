@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { CheckCircle2, KeyRound, Pause, Play, Plus, RefreshCw, Store, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, KeyRound, Lock, LockOpen, Pause, Play, Plus, RefreshCw, Store, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
@@ -103,6 +103,7 @@ function ShopCard({ shop }: { shop: Shop }) {
           );
         })}
       </div>
+      <ShopLock shop={shop} onSaved={refresh} />
       {hasRole(role, 'ADMIN') && <ShopSelling shop={shop} onSaved={refresh} />}
       <div className="flex flex-wrap gap-2 p-3">
         {hasRole(role, 'MANAGER') && <button className="btn-secondary" disabled={sync.isPending} onClick={() => sync.mutate()}><RefreshCw className="size-3.5" /> Синхронізувати</button>}
@@ -117,6 +118,39 @@ function ShopCard({ shop }: { shop: Shop }) {
       </div>
       <TokenDialog shop={shop} open={tokenOpen} onClose={() => setTokenOpen(false)} />
       <DeleteDialog shop={shop} open={deleteOpen} onClose={() => setDeleteOpen(false)} />
+    </div>
+  );
+}
+
+/** Every shop starts read-only; only the owner lets the CRM change it on the marketplace. */
+function ShopLock({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
+  const toast = useToast();
+  const { role } = useAuth();
+  const [asking, setAsking] = useState(false);
+  const [sure, setSure] = useState(false);
+  const close = () => { setAsking(false); setSure(false); };
+  const save = useMutation({
+    mutationFn: (writeLocked: boolean) => api(`/shops/${shop.id}`, { method: 'PATCH', body: { writeLocked } }),
+    onSuccess: (_, writeLocked) => { onSaved(); close(); toast(writeLocked ? 'Магазин закрито від змін' : 'Магазин відкрито для змін'); },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  return (
+    <div className={clsx('flex items-center gap-3 border-b border-slate-100 px-4 py-3 text-sm', !shop.writeLocked && 'bg-amber-50/60')}>
+      {shop.writeLocked ? <Lock className="size-4 shrink-0 text-emerald-600" /> : <LockOpen className="size-4 shrink-0 text-amber-600" />}
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">{shop.writeLocked ? 'Закрито від змін' : 'Відкрито для змін'}</div>
+        <div className="text-xs text-slate-500">{shop.writeLocked ? 'CRM читає дані й відповідає в чатах, але не міняє ціни, залишки, статуси й ТТН' : 'CRM може міняти ціни, залишки, статуси й ТТН на маркетплейсі'}</div>
+      </div>
+      {shop.writeLocked
+        ? hasRole(role, 'OWNER') && <button className="btn-secondary" onClick={() => setAsking(true)}>Відкрити</button>
+        : hasRole(role, 'ADMIN') && <button className="btn-secondary" disabled={save.isPending} onClick={() => save.mutate(true)}>Закрити</button>}
+      <Modal open={asking} onClose={close} title={`Відкрити «${shop.name}» для змін?`} footer={<><button className="btn-secondary" onClick={close}>Скасувати</button><button className="btn-danger" disabled={!sure || save.isPending} onClick={() => save.mutate(false)}>Відкрити</button></>}>
+        <div className="space-y-3 text-sm text-slate-600">
+          <p>Дії працівників у CRM почнуть одразу змінювати справжній магазин: ціни, залишки, статуси замовлень і ТТН. Покупці це побачать.</p>
+          <p>Саме відкриття нічого не відправляє. Закрити магазин знову можна будь-коли.</p>
+          <label className="flex items-center gap-2 font-medium text-slate-800"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> Розумію, що зміни підуть у справжній магазин</label>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -142,7 +176,7 @@ function ShopSelling({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
           {presets.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={shop.autoPushStock} disabled={save.isPending} onChange={() => (shop.autoPushStock ? save.mutate({ autoPushStock: false }) : setAsking(true))} /> Передавати залишки автоматично</label>
+      <label className={clsx('flex items-center gap-2', shop.writeLocked && 'text-slate-400')}><input type="checkbox" checked={shop.autoPushStock} disabled={save.isPending || shop.writeLocked} onChange={() => (shop.autoPushStock ? save.mutate({ autoPushStock: false }) : setAsking(true))} /> Передавати залишки автоматично</label>
       <Modal open={asking} onClose={() => setAsking(false)} title="Передавати залишки автоматично?" footer={<><button className="btn-secondary" onClick={() => setAsking(false)}>Скасувати</button><button className="btn-primary" disabled={!plan.data || save.isPending} onClick={() => save.mutate({ autoPushStock: true })}>Увімкнути</button></>}>
         <div className="space-y-2 text-sm text-slate-600">
           <p>Після кожної синхронізації замовлень CRM оновлюватиме кількість у зв'язаних оголошеннях. Продали на одному маркетплейсі, на іншому стане менше. Ціни не змінюються.</p>
