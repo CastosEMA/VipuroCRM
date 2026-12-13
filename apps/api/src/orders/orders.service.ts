@@ -66,6 +66,8 @@ export class OrdersService {
           customerId: true,
           outcome: true,
           trackingNumber: true,
+          deliveryProvider: true,
+          deliveryMethod: true,
           placedAt: true,
           assigneeId: true,
           shop: { select: { id: true, name: true, marketplace: true } },

@@ -8,6 +8,9 @@ import type {
   PaymentStatus,
 } from '../generated/prisma/enums.js';
 
+/** How far back the first order sync of a newly connected shop goes. */
+export const INITIAL_ORDERS_DAYS = 90;
+
 /** Marketplace-agnostic shapes every adapter produces. Money in minor units. */
 
 export interface NormalizedOrderItem {

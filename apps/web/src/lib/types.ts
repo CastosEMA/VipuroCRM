@@ -79,6 +79,8 @@ export interface OrderRow {
   customerName: string;
   customerPhone: string | null;
   trackingNumber: string | null;
+  deliveryMethod: string | null;
+  deliveryProvider: string | null;
   outcome: 'RECEIVED' | 'NOT_COLLECTED' | 'BUYER_CANCELED' | null;
   buyer: BuyerHistory | null;
   placedAt: string;
@@ -103,8 +105,6 @@ export interface OrderDetail extends Omit<OrderRow, '_count' | 'items'> {
   paymentMethod: string | null;
   customerEmail: string | null;
   customerNote: string | null;
-  deliveryMethod: string | null;
-  deliveryProvider: string | null;
   deliveryAddress: string | null;
   managerNote: string | null;
   assigneeId: string | null;

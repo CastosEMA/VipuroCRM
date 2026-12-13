@@ -4,6 +4,8 @@ import { Search, ShoppingBag } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { BuyerTag } from '../components/BuyerHistory';
+import { Tracking } from '../components/Carrier';
+import { OrderCards } from '../components/OrderCards';
 import { Empty, Loading, MarketplaceBadge, PageHeader, Pagination, StatusBadge, Thumb } from '../components/ui';
 import { api } from '../lib/api';
 import { PAYMENT_LABEL, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone, shopLabel } from '../lib/format';
@@ -45,8 +47,8 @@ export function OrdersPage() {
   return (
     <>
       <PageHeader title="Замовлення" subtitle={orders.data ? `${orders.data.total} замовлень` : undefined} />
-      <div className="card">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
+      <div className="card max-md:border-0 max-md:bg-transparent">
+        <div className="flex flex-wrap items-center gap-2 border-slate-100 max-md:mb-4 md:border-b md:p-3">
           <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-slate-400 max-md:top-3" />
             <input className="input pl-8" placeholder="Номер, ім'я, телефон, ТТН…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -55,12 +57,12 @@ export function OrdersPage() {
             <option value="">Усі магазини</option>
             {shops.data?.map((s) => <option key={s.id} value={s.id}>{shopLabel(s)}</option>)}
           </select>
-          <div className="flex gap-1 max-md:-mx-3 max-md:w-[calc(100%+1.5rem)] max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:px-3 md:flex-wrap">
+          <div className="flex gap-1 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:gap-1.5 max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:px-4 md:flex-wrap">
             {STATUSES.map((s) => (
               <button
                 key={s}
                 onClick={() => toggle(s)}
-                className={clsx('shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium max-md:py-2', status.includes(s) ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50')}
+                className={clsx('shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium max-md:py-2', status.includes(s) ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50')}
               >
                 {STATUS_LABEL[s]}
               </button>
@@ -73,8 +75,10 @@ export function OrdersPage() {
         ) : !orders.data?.items.length ? (
           <Empty icon={<ShoppingBag className="size-8" />} title="Замовлень не знайдено" hint="Змініть фільтри або підключіть магазин у розділі «Магазини»." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="rows w-full">
+          <>
+          <div className={clsx('md:hidden', orders.isFetching && 'opacity-70')}><OrderCards orders={orders.data.items} /></div>
+          <div className="overflow-x-auto max-md:hidden">
+            <table className="w-full">
               <thead className="bg-slate-50/60">
                 <tr>
                   <th className="th">Замовлення</th>
@@ -87,12 +91,12 @@ export function OrdersPage() {
               <tbody className={clsx(orders.isFetching && 'opacity-70')}>
                 {orders.data.items.map((o) => (
                   <tr key={o.id} className="cursor-pointer border-t border-slate-100 hover:bg-slate-50" onClick={() => navigate(`/orders/${o.id}`)}>
-                    <td className="td grow">
+                    <td className="td">
                       <div className="font-medium">{o.number}</div>
                       <div className="text-xs text-slate-500">{fmtDate(o.placedAt)}</div>
                       <div className="mt-1"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /></div>
                     </td>
-                    <td className="td full max-md:order-3 md:min-w-64">
+                    <td className="td min-w-64">
                       <div className="space-y-1.5">
                         {o.items.map((i) => (
                           <div key={i.id} className="flex items-center gap-2.5">
@@ -106,17 +110,17 @@ export function OrdersPage() {
                         {o._count.items > o.items.length && <div className="text-xs text-slate-500">і ще {o._count.items - o.items.length}</div>}
                       </div>
                     </td>
-                    <td className="td full max-md:order-4">
+                    <td className="td">
                       <div>{o.customerName}</div>
                       <div className="text-xs text-slate-500">{fmtPhone(o.customerPhone)}</div>
                       <BuyerTag order={o} />
                     </td>
-                    <td className="td max-md:order-5">
+                    <td className="td">
                       <StatusBadge status={o.status} />
                       <div className="mt-0.5 text-xs text-slate-600">{PAYMENT_LABEL[o.paymentStatus]}</div>
-                      {o.trackingNumber && <div className="mt-0.5 text-xs text-slate-500">ТТН {o.trackingNumber}</div>}
+                      <Tracking order={o} className="mt-1 text-xs text-slate-600" />
                     </td>
-                    <td className="td end text-right max-md:order-2">
+                    <td className="td text-right">
                       <div className="font-medium tabular">{fmtMoney(o.total)}</div>
                       <div className="text-xs text-slate-500">{o._count.items} поз.</div>
                     </td>
@@ -125,6 +129,7 @@ export function OrdersPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
         {orders.data && <Pagination page={page} pageSize={orders.data.pageSize} total={orders.data.total} onPage={(p) => update({ page: String(p) })} />}
       </div>

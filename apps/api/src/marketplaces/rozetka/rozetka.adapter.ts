@@ -15,13 +15,13 @@ import {
   type NormalizedListing,
   type NormalizedOrder,
   type StatusChangeOptions,
+  INITIAL_ORDERS_DAYS,
 } from '../marketplace.types.js';
 import { ROZETKA_CANCEL_REASONS, mapRozetkaChat, mapRozetkaGoods, mapRozetkaCategory, mapRozetkaOrder, mapRozetkaParams, mapRozetkaStatus } from './rozetka.mapper.js';
 import type { RozetkaChat, RozetkaCredentials, RozetkaGoods, RozetkaCategory, RozetkaMeta, RozetkaOrder, RozetkaParam } from './rozetka.types.js';
 
 const BASE = 'https://api-seller.rozetka.com.ua';
 const ORDER_EXPAND = 'user,delivery,purchases,payment_type_name,status_payment';
-const INITIAL_ORDERS_DAYS = 90;
 const INITIAL_CHAT_DAYS = 30;
 const MAX_PAGES = 1000;
 const GOODS_PAGE = 100;

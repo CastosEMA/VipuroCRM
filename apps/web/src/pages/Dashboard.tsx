@@ -1,15 +1,20 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Store } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { MonthPicker } from '../components/MonthPicker';
 import { RevenueChart } from '../components/RevenueChart';
 import { Empty, Loading, MarketplaceBadge, PageHeader, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
-import { fmtMoney, shopLabel } from '../lib/format';
+import { fmtMoney, fmtMonth, shopLabel } from '../lib/format';
 import type { Marketplace, OrderStatus } from '../lib/types';
 
 interface Summary {
-  periodDays: number;
+  from: string;
+  to: string;
+  firstMonth: string;
+  /** Set when the period begins before the orders that were loaded. */
+  completeFrom: string | null;
   orders: number;
   revenue: number;
   commission: number;
@@ -27,7 +32,14 @@ const PERIODS = [7, 30, 90];
 
 export function DashboardPage() {
   const [days, setDays] = useState(30);
-  const { data, isPending } = useQuery({ queryKey: ['dashboard', days], queryFn: () => api<Summary>('/dashboard', { query: { days } }), refetchInterval: 60_000 });
+  const [month, setMonth] = useState('');
+  const { data, isPending, isPlaceholderData } = useQuery({
+    queryKey: ['dashboard', month || days],
+    queryFn: () => api<Summary>('/dashboard', { query: month ? { month } : { days } }),
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
+  });
+  const label = month ? `за ${fmtMonth(month)}` : `за ${days} днів`;
 
   return (
     <>
@@ -36,17 +48,18 @@ export function DashboardPage() {
         actions={
           <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
             {PERIODS.map((p) => (
-              <button key={p} onClick={() => setDays(p)} className={`rounded-md px-3 py-1 text-sm whitespace-nowrap max-md:py-2 ${p === days ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+              <button key={p} onClick={() => { setDays(p); setMonth(''); }} className={`rounded-md px-3 py-1 text-sm whitespace-nowrap max-md:py-2 ${!month && p === days ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
                 {p} днів
               </button>
             ))}
+            <MonthPicker value={month} first={data?.firstMonth ?? '9999'} onChange={setMonth} />
           </div>
         }
       />
       {isPending || !data ? (
         <Loading />
       ) : (
-        <div className="space-y-5">
+        <div className={`space-y-5 ${isPlaceholderData ? 'opacity-60' : ''}`}>
           {data.shopsWithErrors.length > 0 && (
             <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -59,10 +72,11 @@ export function DashboardPage() {
           )}
 
           <div className="card p-4 sm:p-5">
-            <div className="text-sm text-slate-500">Виручка за {days} днів (без скасованих)</div>
+            <div className="text-sm text-slate-500">Виручка {label} (без скасованих)</div>
             <div className="mt-1 text-4xl sm:text-5xl font-semibold tracking-tight tabular">{fmtMoney(data.revenue, true)}</div>
+            {data.completeFrom && <div className="mt-1 text-xs text-slate-500">Дані неповні: замовлення завантажено з {new Date(data.completeFrom).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' })}</div>}
             <div className="mt-6">
-              <RevenueChart data={data.daily} days={days} />
+              <RevenueChart data={data.daily} label={label} />
             </div>
           </div>
 

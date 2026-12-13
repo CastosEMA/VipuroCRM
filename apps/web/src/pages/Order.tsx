@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { BuyerHistory, BuyerTag, canStillAct } from '../components/BuyerHistory';
 import { Messengers } from '../components/Messengers';
+import { CarrierLogo, Tracking } from '../components/Carrier';
 import { ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, StatusBadge, Thumb, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { PAYMENT_LABEL, STATUS_ACTION, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone } from '../lib/format';
@@ -179,12 +180,12 @@ export function OrderPage() {
           <div className="card p-5">
             <div className="mb-3 flex items-center gap-2 font-medium"><Truck className="size-4" /> Доставка</div>
             <div className="space-y-1 text-sm">
-              <div>{o.deliveryMethod ?? '—'}</div>
+              <div className="flex items-center gap-2">{o.deliveryMethod ? <><CarrierLogo order={o} /> {o.deliveryMethod}</> : '—'}</div>
               {o.deliveryAddress && <div className="text-slate-600">{o.deliveryAddress}</div>}
               <div className="pt-2 text-slate-500">Оплата: {o.paymentMethod ?? '—'} · <b className="text-slate-700">{PAYMENT_LABEL[o.paymentStatus]}</b></div>
             </div>
             {(o.trackingNumber || !o.shop.writeLocked) && <div className="mt-4 border-t border-slate-100 pt-4">
-              {o.trackingNumber && <div className="mb-2 text-sm">ТТН: <b className="tabular">{o.trackingNumber}</b></div>}
+              <Tracking order={o} className="mb-2 text-sm font-medium" />
               {!o.shop.writeLocked && <Field label={o.trackingNumber ? 'Змінити ТТН' : 'Номер ТТН'}>
                 <div className="flex gap-2">
                   <input className="input" value={ttn} onChange={(e) => setTtn(e.target.value)} placeholder="20450000000000" />

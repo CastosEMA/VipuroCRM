@@ -1,14 +1,19 @@
 import clsx from 'clsx';
 import { Loader2, Lock, Package, X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { MARKETPLACE_LABEL, STATUS_LABEL, STATUS_TONE } from '../lib/format';
+import { MARKETPLACE_LABEL, STATUS_DOT, STATUS_LABEL } from '../lib/format';
 import type { Marketplace, OrderStatus } from '../lib/types';
 
 export function Badge({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={clsx('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', className)}>{children}</span>;
+  return <span className={clsx('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap', className)}>{children}</span>;
 }
 
-export const StatusBadge = ({ status }: { status: OrderStatus }) => <Badge className={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>;
+export const StatusBadge = ({ status }: { status: OrderStatus }) => (
+  <span className={clsx('inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap', status === 'CANCELED' ? 'text-slate-500' : 'text-slate-800')}>
+    <span className={clsx('size-2 shrink-0 rounded-full', STATUS_DOT[status])} />
+    {STATUS_LABEL[status]}
+  </span>
+);
 
 const LOGO: Record<Marketplace, string> = { PROM: '/marketplaces/prom.svg', ROZETKA: '/marketplaces/rozetka.png', OLX: '/marketplaces/olx.svg' };
 

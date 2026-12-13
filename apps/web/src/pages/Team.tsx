@@ -48,7 +48,7 @@ export function TeamPage() {
                 const self = m.user.id === me?.user.id;
                 return (
                   <tr key={m.id} className="border-t border-slate-100">
-                    <td className="td full"><div className="font-medium">{m.user.name} {self && <Badge className="bg-slate-100 text-slate-600 ring-slate-200">ви</Badge>}</div><div className="text-xs text-slate-500">{m.user.email}</div></td>
+                    <td className="td full"><div className="font-medium">{m.user.name} {self && <Badge className="bg-slate-100 text-slate-600">ви</Badge>}</div><div className="text-xs text-slate-500">{m.user.email}</div></td>
                     <td className="td">
                       {isAdmin && !self ? (
                         <select className="input w-44 py-1" value={m.role} onChange={(e) => changeRole.mutate({ id: m.id, role: e.target.value as Role })}>

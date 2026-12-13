@@ -85,7 +85,7 @@ export function LinkSuggestions() {
                     {s.candidates.map((x) => <option key={x.productId} value={x.productId}>{x.product.name} ({x.product.sku})</option>)}
                   </select>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    <Badge className={current.strong ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-800 ring-amber-200'}>{current.strong ? 'майже напевно' : 'можливо'}</Badge>
+                    <Badge className={current.strong ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}>{current.strong ? 'майже напевно' : 'можливо'}</Badge>
                     {REASON[current.reason]}
                     {current.doubts.length > 0 && <span className="text-amber-800">Перевірте: {current.doubts.map((d) => DOUBT[d]).join(', ')}</span>}
                     <label className="ml-auto flex items-center gap-1.5">у наборі

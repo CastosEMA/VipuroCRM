@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fmtDay, fmtMoney } from '../lib/format';
 
 interface Point {
@@ -8,7 +8,7 @@ interface Point {
 }
 
 /** Daily revenue, one series: bars ≤24px with rounded data-end, hairline grid, hover tooltip, table fallback. */
-export function RevenueChart({ data, days }: { data: Point[]; days: number }) {
+export function RevenueChart({ data: series, label }: { data: Point[]; label: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
 
@@ -21,16 +21,6 @@ export function RevenueChart({ data, days }: { data: Point[]; days: number }) {
     ro.observe(box.current);
     return () => ro.disconnect();
   }, [asTable]);
-
-  const series = useMemo(() => {
-    const byDay = new Map(data.map((d) => [d.day, d]));
-    const out: Point[] = [];
-    for (let i = days - 1; i >= 0; i--) {
-      const day = new Date(Date.now() - i * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
-      out.push(byDay.get(day) ?? { day, orders: 0, revenue: 0 });
-    }
-    return out;
-  }, [data, days]);
 
   const H = 220;
   const pad = { l: 64, r: 8, t: 12, b: 26 };
@@ -67,11 +57,11 @@ export function RevenueChart({ data, days }: { data: Point[]; days: number }) {
     );
   }
 
-  const h = hover !== null ? series[hover] : null;
+  const h = hover !== null ? series[hover] : undefined;
   return (
     <div className="relative" ref={box}>
       <button className="btn-ghost absolute -top-9 right-0 text-xs" onClick={() => setAsTable(true)}>Таблиця</button>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Виручка по днях за ${days} днів`} onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Виручка по днях ${label}`} onMouseLeave={() => setHover(null)}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} stroke="#e8ebef" strokeWidth={1} />

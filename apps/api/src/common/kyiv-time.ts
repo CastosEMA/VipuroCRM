@@ -16,5 +16,15 @@ export function parseKyivDateTime(value: string | null | undefined): Date | null
   return new Date(asUtc.getTime() - kyivOffsetMinutes(asUtc) * 60_000);
 }
 
+/** The moment a calendar day ("YYYY-MM-DD") begins in Kyiv. */
+export const kyivDayStart = (day: string) => parseKyivDateTime(`${day} 00:00:00`)!;
+
+/** Calendar days from one to another, both included. */
+export function daysBetween(from: string, to: string): string[] {
+  const days: string[] = [];
+  for (let t = Date.parse(from); t <= Date.parse(to); t += 86_400_000) days.push(new Date(t).toISOString().slice(0, 10));
+  return days;
+}
+
 /** Calendar day in Kyiv, "YYYY-MM-DD". */
 export const kyivDay = (d: Date) => new Date(d.getTime() + kyivOffsetMinutes(d) * 60_000).toISOString().slice(0, 10);

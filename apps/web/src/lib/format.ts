@@ -16,6 +16,25 @@ export const fmtDate = (iso: string | null | undefined) =>
 
 export const fmtDay = (iso: string) => new Date(iso).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
 
+export const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+
+/** "Сьогодні", "Вчора", "11 грудня", with the year once it is not this one. */
+export function fmtDayTitle(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return 'Сьогодні';
+  if (d.toDateString() === yesterday.toDateString()) return 'Вчора';
+  return d.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+}
+
+/** "2026-11" -> "листопад", with the year once it is not this one. */
+export function fmtMonth(month: string) {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const name = new Date(y, m - 1, 1).toLocaleDateString('uk-UA', { month: 'long' });
+  return y === new Date().getFullYear() ? name : `${name} ${y}`;
+}
+
 export function fmtRelative(iso: string | null | undefined) {
   if (!iso) return '';
   const diff = Date.now() - new Date(iso).getTime();
@@ -58,15 +77,15 @@ export const STATUS_ACTION: Record<OrderStatus, string> = {
   RETURNED: 'Повернення',
 };
 
-export const STATUS_TONE: Record<OrderStatus, string> = {
-  NEW: 'bg-blue-50 text-blue-700 ring-blue-200',
-  CONFIRMED: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
-  PAID: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  SHIPPED: 'bg-amber-50 text-amber-800 ring-amber-200',
-  DELIVERED: 'bg-teal-50 text-teal-700 ring-teal-200',
-  COMPLETED: 'bg-green-50 text-green-700 ring-green-200',
-  CANCELED: 'bg-slate-100 text-slate-600 ring-slate-200',
-  RETURNED: 'bg-rose-50 text-rose-700 ring-rose-200',
+export const STATUS_DOT: Record<OrderStatus, string> = {
+  NEW: 'bg-blue-600',
+  CONFIRMED: 'bg-violet-500',
+  PAID: 'bg-emerald-500',
+  SHIPPED: 'bg-amber-500',
+  DELIVERED: 'bg-teal-500',
+  COMPLETED: 'bg-green-600',
+  CANCELED: 'bg-slate-400',
+  RETURNED: 'bg-rose-500',
 };
 
 export const PAYMENT_LABEL: Record<PaymentStatus, string> = { UNPAID: 'Не оплачено', PAID: 'Оплачено', REFUNDED: 'Повернено', PAID_OUT: 'Виплачено' };
@@ -83,14 +102,14 @@ export const ROLE_LABEL: Record<Role, string> = { OWNER: 'Власник', ADMIN
 const RANK: Record<Role, number> = { OWNER: 4, ADMIN: 3, MANAGER: 2, OPERATOR: 1 };
 export const hasRole = (actual: Role | null | undefined, required: Role) => Boolean(actual) && RANK[actual!] >= RANK[required];
 
-const NOTE = 'bg-slate-100 text-slate-600 ring-slate-200';
-const WARN = 'bg-amber-50 text-amber-800 ring-amber-200';
+const NOTE = 'bg-slate-100 text-slate-600';
+const WARN = 'bg-amber-50 text-amber-800';
 export const OFFER_WARNING: Record<OfferWarning, { text: string; tone: string }> = {
   NO_COST: { text: 'немає собівартості', tone: NOTE },
   NO_COMMISSION: { text: 'комісія невідома', tone: NOTE },
   NO_PRICE: { text: 'пресет не може порахувати ціну', tone: WARN },
   CURRENCY: { text: 'ціна не в гривні, пропускаємо', tone: WARN },
-  LOSS: { text: 'продаж у збиток', tone: 'bg-red-50 text-red-700 ring-red-200' },
+  LOSS: { text: 'продаж у збиток', tone: 'bg-red-50 text-red-700' },
   BIG_CHANGE: { text: 'різка зміна ціни', tone: WARN },
   ZERO_STOCK: { text: 'зникне з продажу', tone: WARN },
 };

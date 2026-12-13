@@ -15,6 +15,7 @@ import {
   type NormalizedListing,
   type NormalizedOrder,
   type StatusChangeOptions,
+  INITIAL_ORDERS_DAYS,
 } from '../marketplace.types.js';
 import {
   PROM_CANCEL_REASONS,
@@ -29,7 +30,6 @@ import type { PromChatMessage, PromChatRoom, PromCredentials, PromOrder, PromPro
 const BASE = 'https://my.prom.ua/api/v1';
 const PAGE = 100;
 const ROOMS_PAGE = 20; // API maximum
-const INITIAL_ORDERS_DAYS = 90;
 const INITIAL_CHAT_DAYS = 30;
 const MAX_ROOMS_PER_RUN = 400;
 const TRACKING_PROVIDERS = new Set(['nova_poshta', 'ukrposhta', 'meest']);

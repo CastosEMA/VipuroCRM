@@ -274,6 +274,28 @@ describe('Dashboard', () => {
     expect(res.body.orders).toBe(1);
     expect(res.body.revenue).toBe(35100);
     expect(res.body.byStatus).toMatchObject({ NEW: 1, CANCELED: 1 });
-    expect(res.body.daily.length).toBeGreaterThan(0);
+    expect(res.body.daily).toHaveLength(7);
+  });
+
+  it('counts a calendar month by Kyiv days', async () => {
+    const { token } = await registerOrg(app);
+    const shopId = await connectShop(token);
+    const at = (id: number, date_created: string) => mapPromOrder(promOrder({ id, date_created }));
+    fake.orders = [
+      at(8101, '2026-10-31T21:59:00Z'), // 23:59 in Kyiv, still October
+      at(8102, '2026-10-31T22:30:00Z'), // 00:30, November already
+      at(8103, '2026-11-30T21:30:00Z'), // 23:30, the last evening of November
+      at(8104, '2026-11-30T22:00:00Z'), // midnight, December
+    ];
+    await runner.run(shopId, 'ORDERS', { manual: true });
+    const month = async (m: string) => (await api().get(`/api/dashboard?month=${m}`).set(auth(token)).expect(200)).body;
+    const nov = await month('2026-11');
+    expect(nov).toMatchObject({ from: '2026-11-01', to: '2026-11-30', orders: 2, firstMonth: '2026-10' });
+    expect(nov.daily).toHaveLength(30);
+    expect(nov.daily.filter((d: { orders: number }) => d.orders).map((d: { day: string }) => d.day)).toEqual(['2026-11-01', '2026-11-30']);
+    expect(nov.daily.reduce((s: number, d: { revenue: number }) => s + d.revenue, 0)).toBe(nov.revenue);
+    expect((await month('2026-10')).orders).toBe(1);
+    expect(await month('2026-02')).toMatchObject({ to: '2026-02-28', orders: 0, completeFrom: expect.any(String) });
+    await api().get('/api/dashboard?month=2026-13').set(auth(token)).expect(400);
   });
 });
