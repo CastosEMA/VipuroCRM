@@ -9,6 +9,7 @@ import { TelegramNotifier } from './telegram-notifier.js';
 import { TelegramPoller } from './telegram-poller.js';
 
 const prefsBody = z.object({ orders: z.boolean(), chats: z.boolean(), parcels: z.boolean() }).partial();
+const shopPrefBody = z.object({ shopId: z.uuid(), kind: z.enum(['orders', 'chats', 'parcels']), on: z.boolean() });
 
 /** Everyone connects only their own Telegram; support signed in as a client must not attach theirs. */
 @Controller('telegram')
@@ -30,6 +31,12 @@ export class TelegramController {
   @NoImpersonation()
   prefs(@Auth() auth: AuthContext, @Body(new ZodPipe(prefsBody)) body: z.infer<typeof prefsBody>) {
     return this.links.setPrefs(auth, body);
+  }
+
+  @Patch('shop')
+  @NoImpersonation()
+  shopPref(@Auth() auth: AuthContext, @Body(new ZodPipe(shopPrefBody)) body: z.infer<typeof shopPrefBody>) {
+    return this.links.setShopPref(auth, body);
   }
 
   @Delete()

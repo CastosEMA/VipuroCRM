@@ -158,6 +158,28 @@ describe('Telegram: notifications', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('lets a person choose the shops for each kind', async () => {
+    const [s, other] = [await seller(), await seller()];
+    await s.connect();
+    const { id: second } = await prisma.shop.create({ data: { organizationId: s.organizationId, marketplace: 'PROM', name: 'Другий', credentialsEncrypted: 'x', createdAt: new Date(Date.now() - 86_400_000) } });
+    const set = (body: object) => api().patch('/api/telegram/shop').set(s.h).send(body);
+    await set({ shopId: other.shopId, kind: 'orders', on: false }).expect(404);
+    expect((await set({ shopId: s.shopId, kind: 'orders', on: false }).expect(200)).body).toMatchObject({ orders: true, muted: [`orders:${s.shopId}`] });
+
+    await s.add(++ids);
+    await ingest.ingest({ id: second, organizationId: s.organizationId }, mapPromOrder(promOrder({ id: ++ids, date_created: new Date().toISOString() })));
+    const parcel = ++ids;
+    const old = { date_created: new Date(Date.now() - 5 * 86_400_000).toISOString() };
+    await s.add(parcel, { ...old, status: 'received' });
+    await s.add(parcel, { ...old, ...refused }); // the other kinds of the same shop still come
+    await notifier.tick();
+    expect(sent.map((m) => m.text)).toEqual([expect.stringContaining(`P-${ids - 1}`), expect.stringContaining('не забрали')]);
+
+    expect((await set({ shopId: s.shopId, kind: 'orders', on: true }).expect(200)).body.muted).toEqual([]);
+    await notifier.tick();
+    expect(sent).toHaveLength(2);
+  });
+
   it('tells about a parcel only when it becomes refused, not when imported so', async () => {
     const s = await seller();
     await s.connect();

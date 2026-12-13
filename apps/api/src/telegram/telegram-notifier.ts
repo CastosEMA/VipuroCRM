@@ -6,7 +6,7 @@ import { assessBuyer } from '../customers/buyer-history.rules.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { TelegramApi, TelegramError } from './telegram.api.js';
 import { chatText, isQuiet, largerPhoto, newOrderText, parcelText } from './telegram.format.js';
-import type { TelegramPrefs } from './telegram-links.service.js';
+import { muteKey, type TelegramPrefs } from './telegram-links.service.js';
 
 const EVERY_MS = 30_000;
 /** After a long outage nobody needs yesterday's news. */
@@ -17,6 +17,7 @@ const KEEP_NOTICES_MS = 30 * 86_400_000;
 interface Notice {
   key: string;
   kind: keyof TelegramPrefs;
+  shopId: string;
   /** Things that happened before the person connected are not news; a waiting buyer still is. */
   at: Date | null;
   text: string;
@@ -77,7 +78,7 @@ export class TelegramNotifier implements OnApplicationBootstrap, OnModuleDestroy
     await this.prisma.telegramNotice.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - KEEP_NOTICES_MS) } } });
   }
 
-  private async deliver(link: TelegramPrefs & { id: string; chatId: string | null; connectedAt: Date | null }, notices: Notice[], now: Date) {
+  private async deliver(link: TelegramPrefs & { id: string; muted: string[]; chatId: string | null; connectedAt: Date | null }, notices: Notice[], now: Date) {
     const known = new Set(
       (await this.prisma.telegramNotice.findMany({ where: { linkId: link.id, key: { in: notices.map((n) => n.key) } }, select: { key: true } })).map((n) => n.key),
     );
@@ -87,7 +88,7 @@ export class TelegramNotifier implements OnApplicationBootstrap, OnModuleDestroy
       // Claimed first: with two processes only one of them sends.
       const { count } = await this.prisma.telegramNotice.createMany({ data: [id], skipDuplicates: true });
       // A switched-off kind is remembered too, so switching it on does not bring a flood of old news.
-      if (!count || !link[n.kind]) continue;
+      if (!count || !link[n.kind] || link.muted.includes(muteKey(n.kind, n.shopId))) continue;
       try {
         await this.send(link.chatId!, n, isQuiet(now));
       } catch (err) {
@@ -139,6 +140,7 @@ export class TelegramNotifier implements OnApplicationBootstrap, OnModuleDestroy
     return orders.map((o) => ({
       key: `order:${o.id}`,
       kind: 'orders',
+      shopId: o.shopId,
       at: o.createdAt,
       text: newOrderText(o, assessBuyer(history.get(o.customerId ?? '') ?? [], o.id, now)?.risky ?? false),
       photo: photoOf(o),
@@ -153,14 +155,14 @@ export class TelegramNotifier implements OnApplicationBootstrap, OnModuleDestroy
       select: { ...orderFields, outcomeAt: true },
       orderBy: { outcomeAt: 'asc' },
     });
-    return orders.map((o) => ({ key: `parcel:${o.id}`, kind: 'parcels', at: o.outcomeAt, text: parcelText(o), photo: photoOf(o), path: `/orders/${o.id}`, button: 'Відкрити замовлення' }));
+    return orders.map((o) => ({ key: `parcel:${o.id}`, kind: 'parcels', shopId: o.shopId, at: o.outcomeAt, text: parcelText(o), photo: photoOf(o), path: `/orders/${o.id}`, button: 'Відкрити замовлення' }));
   }
 
   /** Unread and unanswered for ten minutes. Opening the chat, here or on the marketplace, is enough to stay silent. */
   private async chats(organizationId: string, now: Date): Promise<Notice[]> {
     const conversations = await this.prisma.conversation.findMany({
       where: { organizationId, status: 'OPEN', unreadCount: { gt: 0 }, lastMessageAt: { gt: new Date(now.getTime() - WINDOW_MS) } },
-      select: { id: true, title: true, shop: { select: { name: true, marketplace: true } } },
+      select: { id: true, title: true, shopId: true, shop: { select: { name: true, marketplace: true } } },
       orderBy: { lastMessageAt: 'asc' },
     });
     const notices: Notice[] = [];
@@ -173,6 +175,7 @@ export class TelegramNotifier implements OnApplicationBootstrap, OnModuleDestroy
       notices.push({
         key: `chat:${first.id}`,
         kind: 'chats',
+        shopId: c.shopId,
         at: null,
         text: chatText({ ...c, body: last?.body ?? null, waitingMinutes: Math.floor((now.getTime() - first.sentAt.getTime()) / 60_000) }),
         path: `/inbox/${c.id}`,
@@ -185,6 +188,7 @@ export class TelegramNotifier implements OnApplicationBootstrap, OnModuleDestroy
 
 const orderFields = {
   id: true,
+  shopId: true,
   number: true,
   total: true,
   customerName: true,

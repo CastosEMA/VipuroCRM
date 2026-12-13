@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ErrorNote, Loading, PageHeader, useToast } from '../components/ui';
+import { ErrorNote, Loading, MarketplaceBadge, PageHeader, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtDate } from '../lib/format';
+import type { Marketplace } from '../lib/types';
 
 type Kind = 'orders' | 'chats' | 'parcels';
-type Status = { available: boolean; connected: boolean; connectedAt: string | null } & Record<Kind, boolean>;
+type Status = { available: boolean; connected: boolean; connectedAt: string | null; muted: string[]; shops: { id: string; name: string; marketplace: Marketplace }[] } & Record<Kind, boolean>;
 
 const KINDS: { key: Kind; title: string; hint: string }[] = [
   { key: 'orders', title: 'Нове замовлення', hint: 'Фото, товари, сума й покупець. Якщо покупець часто не забирає посилки, бот попередить.' },
@@ -46,6 +47,12 @@ function TelegramSettings() {
     onSuccess: (r) => qc.setQueryData(KEY, r),
     onError,
   });
+  const shopPref = useMutation({
+    mutationFn: (body: { shopId: string; kind: Kind; on: boolean }) => api<Status>('/telegram/shop', { method: 'PATCH', body }),
+    onSuccess: (r) => qc.setQueryData(KEY, r),
+    onError,
+  });
+  const locked = !s?.connected || readOnly || prefs.isPending || shopPref.isPending;
   const off = useMutation({ mutationFn: () => api('/telegram', { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries({ queryKey: KEY }), onError });
 
   return (
@@ -85,11 +92,12 @@ function TelegramSettings() {
             {readOnly && <p className="text-xs text-slate-500">Змінити це може лише сам користувач.</p>}
           </div>
           {KINDS.map((k) => (
-            <label key={k.key} className="flex items-start gap-3 p-5">
+            <div key={k.key} className="p-5">
+            <label className="flex items-start gap-3">
               <input
                 type="checkbox"
                 className="mt-0.5 size-4 shrink-0"
-                disabled={!s.connected || readOnly || prefs.isPending}
+                disabled={locked}
                 checked={s[k.key]}
                 onChange={(e) => prefs.mutate({ [k.key]: e.target.checked })}
               />
@@ -98,6 +106,24 @@ function TelegramSettings() {
                 <span className="block text-xs text-slate-500">{k.hint}</span>
               </span>
             </label>
+            {s.connected && s[k.key] && s.shops.length > 1 && (
+              <div className="mt-3 ml-7">
+                <div className="mb-1 text-xs font-medium text-slate-500">З яких магазинів</div>
+                {s.shops.map((shop) => (
+                  <label key={shop.id} className="flex w-fit items-center gap-2 py-1 max-md:py-2">
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0"
+                      disabled={locked}
+                      checked={!s.muted.includes(`${k.key}:${shop.id}`)}
+                      onChange={(e) => shopPref.mutate({ shopId: shop.id, kind: k.key, on: e.target.checked })}
+                    />
+                    <MarketplaceBadge marketplace={shop.marketplace} name={shop.name} />
+                  </label>
+                ))}
+              </div>
+            )}
+            </div>
           ))}
         </div>
       )}

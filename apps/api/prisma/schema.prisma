@@ -108,6 +108,8 @@ model TelegramLink {
   orders        Boolean    @default(true)
   chats         Boolean    @default(true)
   parcels       Boolean    @default(true)
+  /// Exceptions, "orders:<shopId>": this kind is off for this shop. A new shop is on by itself.
+  muted         String[]   @default([])
   createdAt     DateTime   @default(now())
   membership    Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
 

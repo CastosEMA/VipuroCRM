@@ -1,0 +1,1 @@
+ALTER TABLE "TelegramLink" ADD COLUMN "muted" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

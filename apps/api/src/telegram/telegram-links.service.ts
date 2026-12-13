@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -14,6 +14,14 @@ export interface TelegramPrefs {
   parcels: boolean;
 }
 
+/** One kind of news from one shop, on or off. */
+export interface TelegramShopPref {
+  shopId: string;
+  kind: keyof TelegramPrefs;
+  on: boolean;
+}
+export const muteKey = (kind: keyof TelegramPrefs, shopId: string) => `${kind}:${shopId}`;
+
 /** One person in one organization = one link. It disappears together with the membership. */
 @Injectable()
 export class TelegramLinksService {
@@ -24,7 +32,10 @@ export class TelegramLinksService {
   ) {}
 
   async status(auth: AuthContext) {
-    const link = await this.prisma.telegramLink.findFirst({ where: { membership: this.mine(auth) } });
+    const [link, shops] = await Promise.all([
+      this.prisma.telegramLink.findFirst({ where: { membership: this.mine(auth) } }),
+      this.prisma.shop.findMany({ where: { organizationId: auth.organizationId }, select: { id: true, name: true, marketplace: true }, orderBy: { createdAt: 'asc' } }),
+    ]);
     return {
       available: this.api.configured,
       connected: Boolean(link?.chatId),
@@ -32,6 +43,8 @@ export class TelegramLinksService {
       orders: link?.orders ?? true,
       chats: link?.chats ?? true,
       parcels: link?.parcels ?? true,
+      muted: link?.muted ?? [],
+      shops,
     };
   }
 
@@ -51,6 +64,21 @@ export class TelegramLinksService {
   async setPrefs(auth: AuthContext, prefs: Partial<TelegramPrefs>) {
     const { count } = await this.prisma.telegramLink.updateMany({ where: { membership: this.mine(auth), chatId: { not: null } }, data: prefs });
     if (!count) throw new BadRequestException('Спершу підключіть Telegram');
+    return this.status(auth);
+  }
+
+  async setShopPref(auth: AuthContext, { shopId, kind, on }: TelegramShopPref) {
+    if (!(await this.prisma.shop.count({ where: { id: shopId, organizationId: auth.organizationId } }))) throw new NotFoundException('Магазин не знайдено');
+    await this.prisma.$transaction(async (tx) => {
+      const link = await tx.telegramLink.findFirst({ where: { membership: this.mine(auth), chatId: { not: null } }, select: { id: true } });
+      if (!link) throw new BadRequestException('Спершу підключіть Telegram');
+      // Two quick clicks must not undo each other.
+      await tx.$queryRaw`SELECT 1 FROM "TelegramLink" WHERE "id" = ${link.id}::uuid FOR UPDATE`;
+      const { muted } = await tx.telegramLink.findUniqueOrThrow({ where: { id: link.id }, select: { muted: true } });
+      const key = muteKey(kind, shopId);
+      const rest = muted.filter((m) => m !== key);
+      await tx.telegramLink.update({ where: { id: link.id }, data: { muted: on ? rest : [...rest, key] } });
+    });
     return this.status(auth);
   }
 
