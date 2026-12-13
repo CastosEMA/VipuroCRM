@@ -91,9 +91,39 @@ model Membership {
   createdAt      DateTime     @default(now())
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  telegram       TelegramLink?
 
   @@unique([userId, organizationId])
   @@index([organizationId])
+}
+
+/// A member's Telegram chat with the bot. `chatId` is empty until they press "Start"; only the code's hash is stored.
+model TelegramLink {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  membershipId  String     @unique @db.Uuid
+  chatId        String?
+  connectedAt   DateTime?
+  codeHash      String?    @unique
+  codeExpiresAt DateTime?
+  orders        Boolean    @default(true)
+  chats         Boolean    @default(true)
+  parcels       Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  membership    Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  notices TelegramNotice[]
+
+  @@index([chatId])
+}
+
+/// What a person has already been told, e.g. "order:<id>".
+model TelegramNotice {
+  linkId    String       @db.Uuid
+  key       String
+  createdAt DateTime     @default(now())
+  link      TelegramLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@id([linkId, key])
 }
 
 /// Refresh-token session. Token is stored hashed; rotation on every refresh,
@@ -480,6 +510,8 @@ model Order {
   deliveryAddress   String?
   trackingNumber    String?
   outcome           OrderOutcome?
+  /// When an order already in the CRM got its outcome; empty if it was imported with one.
+  outcomeAt         DateTime?
   /// Rozetka's estimate of the buyer over all its sellers: 1 usually collects, 2 sometimes, 3 rarely.
   buyerRating       Int?          @db.SmallInt
   managerNote       String?

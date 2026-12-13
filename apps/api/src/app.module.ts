@@ -23,6 +23,7 @@ import { ProductsModule } from './products/products.module.js';
 import { ShopsModule } from './shops/shops.module.js';
 import { StockModule } from './stock/stock.module.js';
 import { SyncModule } from './sync/sync.module.js';
+import { TelegramModule } from './telegram/telegram.module.js';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { SyncModule } from './sync/sync.module.js';
     ProductsModule,
     ConversationsModule,
     DashboardModule,
+    TelegramModule,
   ],
   controllers: [HealthController],
   providers: [

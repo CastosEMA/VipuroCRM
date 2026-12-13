@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Boxes, ChevronDown, LayoutDashboard, LogOut, Menu, MessagesSquare, ScrollText, ShieldCheck, ShoppingBag, Store, Tags, Users, UsersRound, X } from 'lucide-react';
+import { Boxes, ChevronDown, LayoutDashboard, LogOut, Menu, MessagesSquare, ScrollText, Settings, ShieldCheck, ShoppingBag, Store, Tags, Users, UsersRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { api, errorMessage } from '../lib/api';
@@ -19,6 +19,7 @@ const NAV: { to: string; label: string; icon: typeof LayoutDashboard; min?: Role
   { to: '/shops', label: 'Магазини', icon: Store },
   { to: '/team', label: 'Команда', icon: UsersRound },
   { to: '/audit', label: 'Журнал дій', icon: ScrollText, min: 'ADMIN' },
+  { to: '/settings', label: 'Налаштування', icon: Settings },
   { to: '/admin', label: 'Адмін-панель', icon: ShieldCheck, platform: true },
 ];
 

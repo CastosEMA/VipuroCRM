@@ -23,6 +23,8 @@ const ACTION_LABEL: Record<string, string> = {
   'member.added': 'Додано учасника',
   'member.role_changed': 'Змінено роль',
   'member.removed': 'Видалено учасника',
+  'telegram.connected': 'Підключено сповіщення в Telegram',
+  'telegram.disconnected': 'Вимкнено сповіщення в Telegram',
   'shop.connected': 'Підключено магазин',
   'shop.updated': 'Змінено магазин',
   'shop.deleted': 'Видалено магазин',

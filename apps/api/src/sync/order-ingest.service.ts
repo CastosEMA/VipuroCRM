@@ -116,7 +116,7 @@ export class OrderIngestService {
 
       await tx.order.update({
         where: { id: existing.id },
-        data: { ...common, status: nextStatus, trackingNumber, customerId: customerId ?? existing.customerId },
+        data: { ...common, ...(common.outcome !== existing.outcome ? { outcomeAt: common.outcome ? new Date() : null } : {}), status: nextStatus, trackingNumber, customerId: customerId ?? existing.customerId },
       });
       if (events.length) await tx.orderEvent.createMany({ data: events });
       await this.stock.reconcileOrder(tx, existing.id);

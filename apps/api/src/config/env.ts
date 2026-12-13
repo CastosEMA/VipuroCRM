@@ -32,6 +32,8 @@ export const envSchema = z.object({
   SMTP_USER: optional,
   SMTP_PASSWORD: optional,
   MAIL_FROM: optional,
+  /** From @BotFather. Without it the Telegram notifications are off. One running process per token. */
+  TELEGRAM_BOT_TOKEN: optional,
 });
 
 export type Env = z.infer<typeof envSchema>;
