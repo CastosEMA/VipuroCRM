@@ -301,10 +301,12 @@ export interface ProductDetail extends Omit<Product, 'group' | 'category'> {
   movements: { id: string; reason: string; deltaOnHand: number; deltaReserved: number; orderId: string | null; note: string | null; createdAt: string }[];
 }
 
+export type Doubt = 'SIZE' | 'COLOR' | 'MODEL' | 'MEASURE' | 'PACK' | 'PRICE' | 'SIZE_UNKNOWN' | 'TWINS' | 'VAGUE';
+
 export interface Suggestions {
   items: {
     listing: Listing;
-    candidates: { productId: string; score: number; strong: boolean; reason: 'SKU' | 'SKU_PART' | 'TITLE'; packSize: number; product: { id: string; sku: string; name: string; price: number } }[];
+    candidates: { productId: string; score: number; strong: boolean; reason: 'SKU' | 'CODE' | 'SKU_PART' | 'TITLE' | 'MEMORY'; doubts: Doubt[]; packSize: number; product: { id: string; sku: string; name: string; price: number } }[];
   }[];
   matched: number;
   unmatched: number;

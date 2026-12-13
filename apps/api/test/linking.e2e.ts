@@ -94,6 +94,61 @@ describe('Linking one product across marketplaces', () => {
     expect(await t.stock()).toEqual([10, 0]);
   });
 
+  it('remembers "not the same" and what was confirmed, and shares it only between sellers who agreed', async () => {
+    const t = await setup();
+    const l = (await t.suggestion()).items[0].listing;
+    await api().post(`/api/listings/${l.id}/not-same`).set(t.h).send({ productId: t.product }).expect(200);
+    expect((await t.suggestion()).items).toEqual([]);
+    const stored = async () => (await prisma.matchVerdict.findMany({ where: { listingId: l.id } })).map((v) => v.same);
+    expect(await stored()).toEqual([false]);
+
+    // Changing one's mind by hand replaces the answer; unlinking takes it back.
+    const link = (productId: string | null) => api().post('/api/listings/link').set(t.h).send({ items: [{ listingId: l.id, productId }] }).expect(201);
+    await link(t.product);
+    expect(await stored()).toEqual([true]);
+    await api().post(`/api/listings/${l.id}/not-same`).set(t.h).send({ productId: t.product }).expect(409);
+    await link(null);
+    expect(await stored()).toEqual([]);
+    await link(t.product);
+
+    // Two sellers confirmed the pair of titles that a third one has under other words.
+    const share = (h: Record<string, string>) => api().patch('/api/organization/match-sharing').set(h).send({ shareMatches: true }).expect(200);
+    const seller = async () => {
+      const s = await setup();
+      const shops = await prisma.listing.findMany({ where: { shopId: s.rozetkaId } });
+      await prisma.listing.update({ where: { id: shops[0]!.id }, data: { title: 'Бронескельце Айф' } });
+      const ask = async () => (await s.suggestion()).items[0]?.candidates[0];
+      return { ...s, listingId: shops[0]!.id, ask };
+    };
+    const [a, b, c] = [await seller(), await seller(), await seller()];
+    for (const s of [a, b]) await api().post('/api/listings/link').set(s.h).send({ items: [{ listingId: s.listingId, productId: s.product }] }).expect(201);
+    expect(await c.ask()).toBeUndefined();
+    await share(c.h);
+    expect(await c.ask()).toBeUndefined();
+    await share(a.h);
+    await share(b.h);
+    expect(await c.ask()).toMatchObject({ productId: c.product, reason: 'MEMORY', strong: true });
+    await api().patch('/api/organization/match-sharing').set(b.h).send({ shareMatches: false }).expect(200);
+    expect(await c.ask()).toMatchObject({ strong: false });
+
+    // Nobody answers for another seller.
+    await api().post(`/api/listings/${c.listingId}/not-same`).set(a.h).send({ productId: a.product }).expect(404);
+    await api().post(`/api/listings/${a.listingId}/not-same`).set(a.h).send({ productId: c.product }).expect(404);
+  });
+
+  it('does not merge sizes that share one article', async () => {
+    const t = await setup();
+    const boots = (await api().post('/api/products').set(t.h).send({ sku: 'M1906', name: 'Кросівки Balance 1906 41', stockOnHand: 1 }).expect(201)).body.id;
+    prom.listings = ['41', '42'].map((s) => listing({ externalId: `19${s}`, externalSku: 'M1906', title: `Кроссовки Balance 1906 ${s}` }));
+    await runner.run(t.promId, 'LISTINGS', { manual: true });
+    const linked = await prisma.listing.findMany({ where: { shopId: t.promId, externalSku: 'M1906' }, orderBy: { externalId: 'asc' } });
+    expect(linked.map((l) => l.productId)).toEqual([boots, null]);
+    // An order for the other size must not take the stock of this one either.
+    prom.orders = [mapPromOrder(promOrder({ id: 90, products: [{ ...promOrder().products[0]!, id: 1942, sku: 'M1906', external_id: null, name: 'Кроссовки Balance 1906 42' }] }))];
+    await runner.run(t.promId, 'ORDERS', { manual: true });
+    expect(await prisma.product.findUniqueOrThrow({ where: { id: boots } })).toMatchObject({ stockOnHand: 1, stockReserved: 0 });
+  });
+
   it('keeps shipped orders as they were when a listing is relinked', async () => {
     const t = await setup();
     const other = (await api().post('/api/products').set(t.h).send({ sku: 'OTHER', name: 'Інше', stockOnHand: 5 }).expect(201)).body.id;

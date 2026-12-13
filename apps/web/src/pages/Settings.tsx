@@ -22,7 +22,40 @@ export function SettingsPage() {
     <>
       <PageHeader title="Налаштування" />
       <TelegramSettings />
+      <MatchSharing />
     </>
+  );
+}
+
+function MatchSharing() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { me, role } = useAuth();
+  const key = ['organization'];
+  const org = useQuery({ queryKey: key, queryFn: () => api<{ shareMatches: boolean }>('/organization') });
+  const save = useMutation({
+    mutationFn: (shareMatches: boolean) => api<{ shareMatches: boolean }>('/organization/match-sharing', { method: 'PATCH', body: { shareMatches } }),
+    onSuccess: (r) => {
+      qc.setQueryData(key, r);
+      void qc.invalidateQueries({ queryKey: ['listings', 'suggestions'] });
+    },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  if (role !== 'OWNER' || !org.data) return null;
+  return (
+    <section className="mt-8">
+      <h2 className="text-base font-semibold">Спільна база товарів</h2>
+      <p className="mb-3 text-sm text-slate-500">Допомагає точніше знаходити той самий товар на різних майданчиках</p>
+      <label className="card flex max-w-2xl items-start gap-3 p-5">
+        <input type="checkbox" className="mt-0.5 size-4 shrink-0" disabled={Boolean(me?.impersonatedBy) || save.isPending} checked={org.data.shareMatches} onChange={(e) => save.mutate(e.target.checked)} />
+        <span>
+          <span className="block text-sm font-medium">Обмінюватися підказками з іншими продавцями</span>
+          <span className="block text-xs text-slate-500">
+            Ваші відповіді «той самий товар» чи «інший» допомагатимуть іншим, а їхні вам. Використовуємо лише назви товарів. Інші продавці не бачать ні їх, ні вашого магазину, цін чи покупців. Вимкнути можна будь-коли.
+          </span>
+        </span>
+      </label>
+    </section>
   );
 }
 

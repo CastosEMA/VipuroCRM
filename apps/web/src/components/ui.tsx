@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import { Loader2, Lock, Package, X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { MARKETPLACE_LABEL, MARKETPLACE_TONE, STATUS_LABEL, STATUS_TONE } from '../lib/format';
+import { MARKETPLACE_LABEL, STATUS_LABEL, STATUS_TONE } from '../lib/format';
 import type { Marketplace, OrderStatus } from '../lib/types';
 
 export function Badge({ className, children }: { className?: string; children: ReactNode }) {
@@ -10,8 +10,18 @@ export function Badge({ className, children }: { className?: string; children: R
 
 export const StatusBadge = ({ status }: { status: OrderStatus }) => <Badge className={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Badge>;
 
+const LOGO: Record<Marketplace, string> = { PROM: '/marketplaces/prom.svg', ROZETKA: '/marketplaces/rozetka.png', OLX: '/marketplaces/olx.svg' };
+
+export const MarketplaceLogo = ({ marketplace, className = 'size-4' }: { marketplace: Marketplace; className?: string }) => (
+  <img src={LOGO[marketplace]} alt={MARKETPLACE_LABEL[marketplace]} title={MARKETPLACE_LABEL[marketplace]} className={clsx('shrink-0', className)} />
+);
+
+/** A shop: the marketplace's own logo and the name the seller gave it. */
 export const MarketplaceBadge = ({ marketplace, name }: { marketplace: Marketplace; name?: string }) => (
-  <Badge className={MARKETPLACE_TONE[marketplace]}>{name ?? MARKETPLACE_LABEL[marketplace]}</Badge>
+  <span className="inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap text-slate-700">
+    <MarketplaceLogo marketplace={marketplace} />
+    {name ?? MARKETPLACE_LABEL[marketplace]}
+  </span>
 );
 
 export const Spinner = ({ className }: { className?: string }) => <Loader2 className={clsx('size-4 animate-spin text-slate-400', className)} />;

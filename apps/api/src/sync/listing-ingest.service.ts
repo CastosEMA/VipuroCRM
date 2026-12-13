@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import type { NormalizedListing } from '../marketplaces/marketplace.types.js';
+import { sameBySku } from '../products/matching.rules.js';
 import type { IngestResult, IngestShop } from './order-ingest.service.js';
 
 @Injectable()
@@ -12,14 +13,14 @@ export class ListingIngestService {
       where: { shopId_externalId: { shopId: shop.id, externalId: l.externalId } },
       select: { id: true, productId: true, linkLocked: true },
     });
-    // Auto-link to the catalog by SKU, unless the user has unlinked this listing.
+    // Auto-link to the catalog by SKU, unless the user has unlinked this listing or the titles contradict each other.
     let productId = existing?.productId ?? null;
     if (!productId && !existing?.linkLocked && l.externalSku) {
       const product = await this.prisma.product.findUnique({
         where: { organizationId_sku: { organizationId: shop.organizationId, sku: l.externalSku } },
-        select: { id: true },
+        select: { id: true, sku: true, name: true },
       });
-      productId = product?.id ?? null;
+      if (product && sameBySku({ title: l.title, sku: l.externalSku }, product)) productId = product.id;
     }
     const data = {
       externalSku: l.externalSku,

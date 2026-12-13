@@ -16,8 +16,14 @@ export class OrganizationsService {
   get(organizationId: string) {
     return this.prisma.organization.findUniqueOrThrow({
       where: { id: organizationId },
-      select: { id: true, name: true, slug: true, plan: true, createdAt: true },
+      select: { id: true, name: true, slug: true, plan: true, createdAt: true, shareMatches: true },
     });
+  }
+
+  async setSharing(auth: AuthContext, shareMatches: boolean) {
+    await this.prisma.organization.update({ where: { id: auth.organizationId }, data: { shareMatches } });
+    await this.audit.record(auth, { action: 'organization.match_sharing', entityType: 'Organization', entityId: auth.organizationId, data: { shareMatches } });
+    return { shareMatches };
   }
 
   async rename(auth: AuthContext, name: string) {

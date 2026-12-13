@@ -35,6 +35,8 @@ const ACTION_LABEL: Record<string, string> = {
   'product.updated': 'Змінено товар',
   'stock.adjusted': 'Змінено залишок',
   'listing.linked': "Прив'язано товар маркетплейсу",
+  'listing.not_same': 'Позначено, що це різні товари',
+  'organization.match_sharing': 'Змінено участь у спільній базі товарів',
 };
 
 export function AuditPage() {

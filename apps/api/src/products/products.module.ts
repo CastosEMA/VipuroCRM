@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.js';
 import { Auth, RequireRole } from '../auth/decorators.js';
@@ -13,7 +13,8 @@ import { StockService } from '../stock/stock.service.js';
 import { htmlToText } from './content.rules.js';
 import { ListingContentService } from './listing-content.service.js';
 import { ProductGroupsService, groupBody } from './product-groups.service.js';
-import { ProductMatcher, STRONG_SCORE } from './matching.rules.js';
+import { MatchMemory } from './matching.memory.js';
+import { ProductMatcher, sameBySku } from './matching.rules.js';
 
 const listQuery = pageQuery.extend({
   q: z.string().trim().max(100).optional(),
@@ -44,7 +45,10 @@ const linkItem = z.object({ listingId: z.uuid(), productId: z.uuid().nullable(),
 const linkManyBody = z.object({ items: z.array(linkItem).min(1).max(200) });
 const listingBody = z.object({ packSize: packSize.optional(), presetId: z.uuid().nullable().optional(), manualPrice: z.number().int().min(100).max(1_000_000_000).nullable().optional() });
 const fromListingsBody = z.object({ listingIds: z.array(z.uuid()).min(1).max(200) });
+const notSameBody = z.object({ productId: z.uuid() });
 const MAX_SUGGESTIONS = 100;
+/** Decisions of other sellers that are taken into account, newest first. */
+const MAX_SHARED_VERDICTS = 20_000;
 const LOW_STOCK = 3;
 
 @Injectable()
@@ -91,8 +95,9 @@ export class ProductsService {
         await tx.stockMovement.create({ data: { organizationId: auth.organizationId, productId: p.id, reason: 'RECEIPT', deltaOnHand: input.stockOnHand, userId: auth.userId, note: 'Initial stock' } });
       }
       // Auto-link existing listings that carry the same SKU.
-const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organizationId, externalSku: input.sku, productId: null, linkLocked: false } });
+      const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organizationId, externalSku: input.sku, productId: null, linkLocked: false } });
       for (const l of sameSku) {
+        if (!sameBySku({ title: l.title, sku: l.externalSku }, p)) continue;
         await tx.listing.update({ where: { id: l.id }, data: { productId: p.id } });
         await this.stock.relinkListing(tx, l, { productId: p.id, packSize: l.packSize }, auth.userId);
       }
@@ -145,8 +150,8 @@ const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organi
     const byId = new Map(listings.map((l) => [l.id, l]));
     if (byId.size !== new Set(items.map((i) => i.listingId)).size) throw new NotFoundException('Listing not found');
     const productIds = [...new Set(items.flatMap((i) => (i.productId ? [i.productId] : [])))];
-    const known = await this.prisma.product.count({ where: { id: { in: productIds }, organizationId: auth.organizationId } });
-    if (known !== productIds.length) throw new NotFoundException('Product not found');
+    const products = new Map((await this.prisma.product.findMany({ where: { id: { in: productIds }, organizationId: auth.organizationId }, select: { id: true, name: true } })).map((p) => [p.id, p]));
+    if (products.size !== productIds.length) throw new NotFoundException('Product not found');
 
     await this.prisma.$transaction(
       async (tx) => {
@@ -154,12 +159,55 @@ const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organi
           const link = { productId: i.productId, packSize: i.productId ? i.packSize : 1 };
           await tx.listing.update({ where: { id: i.listingId }, data: { ...link, linkLocked: true } });
           await this.stock.relinkListing(tx, byId.get(i.listingId)!, link, auth.userId);
+          await this.remember(tx, auth.organizationId, byId.get(i.listingId)!, i.productId ? products.get(i.productId)! : null);
           await this.audit.record(auth, { action: 'listing.linked', entityType: 'Listing', entityId: i.listingId, data: link }, tx);
         }
       },
       { timeout: 60_000 },
     );
     return { linked: items.length };
+  }
+
+  /** A link is a "yes, the same"; a later change of mind replaces it. */
+  private async remember(tx: Prisma.TransactionClient, organizationId: string, listing: { id: string; title: string }, product: { id: string; name: string } | null) {
+    await tx.matchVerdict.deleteMany({ where: { listingId: listing.id, same: true, ...(product ? { productId: { not: product.id } } : {}) } });
+    if (product) await this.saveVerdict(tx, organizationId, listing, product, true);
+  }
+
+  private async saveVerdict(tx: Prisma.TransactionClient, organizationId: string, listing: { id: string; title: string }, product: { id: string; name: string }, same: boolean) {
+    const data = { same, listingTitle: listing.title, productName: product.name };
+    await tx.matchVerdict.upsert({
+      where: { listingId_productId: { listingId: listing.id, productId: product.id } },
+      create: { ...data, organizationId, listingId: listing.id, productId: product.id },
+      update: data,
+    });
+  }
+
+  /** "No, another product": never offered again, and similar pairs become less likely. */
+  async notSame(auth: AuthContext, listingId: string, productId: string) {
+    const [listing, product] = await Promise.all([
+      this.prisma.listing.findFirst({ where: { id: listingId, organizationId: auth.organizationId }, select: { id: true, title: true, productId: true } }),
+      this.prisma.product.findFirst({ where: { id: productId, organizationId: auth.organizationId }, select: { id: true, name: true } }),
+    ]);
+    if (!listing) throw new NotFoundException('Listing not found');
+    if (!product) throw new NotFoundException('Product not found');
+    if (listing.productId === productId) throw new ConflictException('Спершу відв\'яжіть цей товар');
+    await this.prisma.$transaction(async (tx) => {
+      await this.saveVerdict(tx, auth.organizationId, listing, product, false);
+      await this.audit.record(auth, { action: 'listing.not_same', entityType: 'Listing', entityId: listingId, data: { productId } }, tx);
+    });
+    return { ok: true };
+  }
+
+  /** Own decisions always; those of other sellers only if this seller shares too. */
+  private async memory(organizationId: string) {
+    const { shareMatches } = await this.prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { shareMatches: true } });
+    const select = { organizationId: true, listingId: true, productId: true, same: true, listingTitle: true, productName: true } as const;
+    const [own, shared] = await Promise.all([
+      this.prisma.matchVerdict.findMany({ where: { organizationId }, select }),
+      shareMatches ? this.prisma.matchVerdict.findMany({ where: { organizationId: { not: organizationId }, organization: { shareMatches: true } }, select, orderBy: { updatedAt: 'desc' }, take: MAX_SHARED_VERDICTS }) : [],
+    ]);
+    return new MatchMemory([...own, ...shared], organizationId);
   }
 
   async updateListing(auth: AuthContext, id: string, input: z.infer<typeof listingBody>) {
@@ -178,7 +226,8 @@ const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organi
 
   /** Unlinked listings with the catalog products they most likely are, surest first. */
   async suggestions(organizationId: string) {
-    const [products, listings] = await Promise.all([
+    const [memory, products, listings] = await Promise.all([
+      this.memory(organizationId),
       this.prisma.product.findMany({ where: { organizationId, isArchived: false }, select: { id: true, sku: true, name: true, price: true, imageUrl: true } }),
       this.prisma.listing.findMany({
         where: { organizationId, productId: null, status: { not: 'DELETED' } },
@@ -187,12 +236,16 @@ const sameSku = await tx.listing.findMany({ where: { organizationId: auth.organi
         take: 5000,
       }),
     ]);
-    const matcher = new ProductMatcher(products);
+    const matcher = new ProductMatcher(products, listings.map((l) => l.title), memory);
     const byId = new Map(products.map((p) => [p.id, p]));
-    const matched = listings
-      .map((l) => ({ listing: l, candidates: matcher.match(l).map((m) => ({ ...m, strong: m.score >= STRONG_SCORE, product: byId.get(m.productId)! })) }))
-      .filter((s) => s.candidates.length > 0)
-      .sort((a, b) => b.candidates[0]!.score - a.candidates[0]!.score);
+    const found = [];
+    for (const [i, l] of listings.entries()) {
+      // A large shop takes seconds; other requests must not wait for it.
+      if (i % 100 === 99) await new Promise((resolve) => setImmediate(resolve));
+      const candidates = matcher.match(l).map((m) => ({ ...m, product: byId.get(m.productId)! }));
+      if (candidates.length) found.push({ listing: l, candidates });
+    }
+    const matched = found.sort((a, b) => Number(b.candidates[0]!.strong) - Number(a.candidates[0]!.strong) || b.candidates[0]!.score - a.candidates[0]!.score);
     return { items: matched.slice(0, MAX_SUGGESTIONS), matched: matched.length, unmatched: listings.length - matched.length };
   }
 
@@ -297,6 +350,13 @@ export class ProductsController {
   @RequireRole('MANAGER')
   link(@Auth() auth: AuthContext, @Body(new ZodPipe(linkManyBody)) body: z.infer<typeof linkManyBody>) {
     return this.products.link(auth, body.items);
+  }
+
+  @Post('listings/:id/not-same')
+  @RequireRole('MANAGER')
+  @HttpCode(200)
+  notSame(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(notSameBody)) body: z.infer<typeof notSameBody>) {
+    return this.products.notSame(auth, id, body.productId);
   }
 
   @Post('listings/to-catalog')

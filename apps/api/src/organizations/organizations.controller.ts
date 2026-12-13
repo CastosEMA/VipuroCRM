@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { Auth, RequireRole } from '../auth/decorators.js';
 import type { AuthContext } from '../auth/auth.types.js';
@@ -12,6 +12,7 @@ const addMember = z.object({
   role,
 });
 const renameOrg = z.object({ name: z.string().trim().min(2).max(120) });
+const sharing = z.object({ shareMatches: z.boolean() });
 
 @Controller('organization')
 export class OrganizationsController {
@@ -26,6 +27,14 @@ export class OrganizationsController {
   @RequireRole('OWNER')
   rename(@Auth() auth: AuthContext, @Body(new ZodPipe(renameOrg)) body: z.infer<typeof renameOrg>) {
     return this.orgs.rename(auth, body.name);
+  }
+
+  @Patch('match-sharing')
+  @RequireRole('OWNER')
+  setSharing(@Auth() auth: AuthContext, @Body(new ZodPipe(sharing)) body: z.infer<typeof sharing>) {
+    // Consent to share data belongs to the owner, not to our support.
+    if (auth.impersonatorId) throw new ForbiddenException('Це може змінити лише сам власник');
+    return this.orgs.setSharing(auth, body.shareMatches);
   }
 
   @Get('members')

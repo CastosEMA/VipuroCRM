@@ -4,7 +4,7 @@ import { CheckCircle2, KeyRound, Lock, LockOpen, Pause, Play, Plus, RefreshCw, S
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { HelpButton, Hint } from '../components/Hint';
-import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceBadge, Modal, PageHeader, useToast } from '../components/ui';
+import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceLogo, Modal, PageHeader, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { MARKETPLACE_LABEL, fmtRelative, hasRole } from '../lib/format';
@@ -94,13 +94,13 @@ function ShopCard({ shop }: { shop: Shop }) {
   return (
     <div className="card">
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex min-w-0 items-center gap-3">
+          <MarketplaceLogo marketplace={shop.marketplace} className="size-9" />
+          <div className="min-w-0">
             <div className="font-semibold">{shop.name}</div>
-            <MarketplaceBadge marketplace={shop.marketplace} />
-          </div>
-          <div className="mt-1 text-xs text-slate-500">
-            {shop._count?.orders ?? 0} замовлень · {shop._count?.conversations ?? 0} чатів · {shop._count?.listings ?? 0} товарів
+            <div className="mt-0.5 text-xs text-slate-500">
+              {shop._count?.orders ?? 0} замовлень · {shop._count?.conversations ?? 0} чатів · {shop._count?.listings ?? 0} товарів
+            </div>
           </div>
         </div>
         <Badge className={health.tone}>{health.text}</Badge>
@@ -252,6 +252,7 @@ function ConnectShop({ open, onClose }: { open: boolean; onClose: () => void }) 
               onClick={() => setMarketplace(mp.marketplace)}
               className={clsx('rounded-lg border p-3 text-left text-sm', marketplace === mp.marketplace ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200', !mp.available && 'cursor-not-allowed opacity-50')}
             >
+              <MarketplaceLogo marketplace={mp.marketplace} className="mb-2 size-7" />
               <div className="font-medium">{MARKETPLACE_LABEL[mp.marketplace]}</div>
               <div className="text-xs text-slate-500">{mp.available ? 'Доступно' : 'Незабаром'}</div>
             </button>

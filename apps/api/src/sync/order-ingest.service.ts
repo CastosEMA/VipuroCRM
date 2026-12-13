@@ -5,6 +5,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderStatus } from '../generated/prisma/enums.js';
 import type { NormalizedOrder, NormalizedOrderItem } from '../marketplaces/marketplace.types.js';
 import { RESERVING } from '../stock/stock.rules.js';
+import { sameBySku } from '../products/matching.rules.js';
 import { StockService } from '../stock/stock.service.js';
 
 export interface IngestShop {
@@ -132,14 +133,15 @@ export class OrderIngestService {
       externalIds.length
         ? tx.listing.findMany({ where: { shopId: shop.id, externalId: { in: externalIds } }, select: { externalId: true, productId: true, packSize: true, linkLocked: true } })
         : [],
-      skus.length ? tx.product.findMany({ where: { organizationId: shop.organizationId, sku: { in: skus } }, select: { id: true, sku: true } }) : [],
+      skus.length ? tx.product.findMany({ where: { organizationId: shop.organizationId, sku: { in: skus } }, select: { id: true, sku: true, name: true } }) : [],
     ]);
     const byListing = new Map(listings.map((l) => [l.externalId, l]));
-    const bySku = new Map(products.map((p) => [p.sku, p.id]));
+    const bySku = new Map(products.map((p) => [p.sku, p]));
     const resolve = (i: NormalizedOrderItem) => {
       const listing = i.externalId ? byListing.get(i.externalId) : undefined;
       if (listing?.productId || listing?.linkLocked) return { productId: listing.productId, packSize: listing.packSize };
-      return { productId: (i.sku && bySku.get(i.sku)) || null, packSize: 1 };
+      const product = i.sku ? bySku.get(i.sku) : undefined;
+      return { productId: product && sameBySku({ title: i.name, sku: i.sku }, product) ? product.id : null, packSize: 1 };
     };
     return items.map((i) => ({
       externalId: i.externalId,

@@ -59,7 +59,7 @@ export function AdminPage() {
                     <td className="td full font-medium">{u.name}<div className="text-xs font-normal break-all text-slate-500">{u.email}</div></td>
                     <td data-label="Організація" className="td">{m?.organization.name ?? '—'}{m && <div className="text-xs text-slate-500">{ROLE_LABEL[m.role]}</div>}</td>
                     <td data-label="Магазини" className="td">
-                      {m?.organization.shops.length ? <div className="flex flex-wrap gap-1">{m.organization.shops.map((s) => <MarketplaceBadge key={s.id} marketplace={s.marketplace} name={s.name} />)}</div> : '—'}
+                      {m?.organization.shops.length ? <div className="flex flex-wrap gap-x-3 gap-y-1">{m.organization.shops.map((s) => <MarketplaceBadge key={s.id} marketplace={s.marketplace} name={s.name} />)}</div> : '—'}
                     </td>
                     <td data-label="Замовлень" className="td text-right tabular">{m?.organization._count.orders ?? 0}</td>
                     <td data-label="Заходив" className="td text-sm whitespace-nowrap text-slate-500">{u.lastSeenAt ? fmtRelative(u.lastSeenAt) : 'ще ні'}</td>

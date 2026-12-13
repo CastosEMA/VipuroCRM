@@ -66,6 +66,9 @@ model Organization {
   orders        Order[]
   conversations Conversation[]
   auditLogs     AuditLog[]
+  matchVerdicts MatchVerdict[]
+  /// Takes part in the common base of matched titles: gives its decisions and uses those of others.
+  shareMatches  Boolean        @default(false)
 }
 
 enum Plan {
@@ -263,6 +266,7 @@ model Product {
   listings   Listing[]
   orderItems OrderItem[]
   movements  StockMovement[]
+  verdicts   MatchVerdict[]
 
   @@unique([organizationId, sku])
   @@index([organizationId, name])
@@ -420,11 +424,34 @@ model Listing {
   product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
   preset         PricePreset?  @relation(fields: [presetId], references: [id], onDelete: SetNull)
   content        ListingContent?
+  verdicts       MatchVerdict[]
 
   @@unique([shopId, externalId])
   @@index([organizationId, productId])
   @@index([organizationId, externalSku])
   @@index([shopId, variantGroup])
+}
+
+/// A person's answer to "is this the same product?". Keeps the titles as they were, so the matcher
+/// goes on learning after the listing is gone. No prices, shop names or buyers here.
+model MatchVerdict {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  listingId      String?      @db.Uuid
+  productId      String?      @db.Uuid
+  same           Boolean
+  listingTitle   String
+  productName    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  listing        Listing?     @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  product        Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@unique([listingId, productId])
+  @@index([organizationId])
+  @@index([updatedAt])
+  @@index([productId])
 }
 
 /// Texts and photos as they are on the marketplace now. Kept apart from Listing because they are large.

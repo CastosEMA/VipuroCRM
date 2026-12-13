@@ -72,11 +72,6 @@ export const STATUS_TONE: Record<OrderStatus, string> = {
 export const PAYMENT_LABEL: Record<PaymentStatus, string> = { UNPAID: 'Не оплачено', PAID: 'Оплачено', REFUNDED: 'Повернено', PAID_OUT: 'Виплачено' };
 
 export const MARKETPLACE_LABEL: Record<Marketplace, string> = { PROM: 'Prom.ua', ROZETKA: 'Rozetka', OLX: 'OLX' };
-export const MARKETPLACE_TONE: Record<Marketplace, string> = {
-  PROM: 'bg-violet-50 text-violet-700 ring-violet-200',
-  ROZETKA: 'bg-green-50 text-green-700 ring-green-200',
-  OLX: 'bg-cyan-50 text-cyan-800 ring-cyan-200',
-};
 
 export const ROLE_LABEL: Record<Role, string> = { OWNER: 'Власник', ADMIN: 'Адміністратор', MANAGER: 'Менеджер', OPERATOR: 'Оператор' };
 const RANK: Record<Role, number> = { OWNER: 4, ADMIN: 3, MANAGER: 2, OPERATOR: 1 };

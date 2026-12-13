@@ -5,10 +5,22 @@ import { Link } from 'react-router';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtMoney, hasRole } from '../lib/format';
-import type { Suggestions } from '../lib/types';
+import type { Doubt, Suggestions } from '../lib/types';
+import { Hint } from './Hint';
 import { Badge, Empty, ErrorNote, Loading, MarketplaceBadge, useToast } from './ui';
 
-const REASON = { SKU: 'той самий артикул', SKU_PART: 'схожий артикул', TITLE: 'схожа назва' } as const;
+const REASON = { SKU: 'той самий артикул', CODE: 'той самий код моделі', SKU_PART: 'схожий артикул', TITLE: 'схожа назва', MEMORY: 'таку пару вже підтверджували' } as const;
+const DOUBT: Record<Doubt, string> = {
+  SIZE: 'інший розмір',
+  COLOR: 'інший колір',
+  MODEL: 'інша модель',
+  MEASURE: "інший об'єм, вага або довжина",
+  PACK: 'інша кількість у наборі',
+  PRICE: 'дуже різна ціна',
+  SIZE_UNKNOWN: 'розмір вказано лише в одній назві',
+  TWINS: 'у каталозі є ще один дуже схожий товар',
+  VAGUE: 'у назвах замало точних прикмет',
+};
 type Choice = { productId: string; packSize: number };
 
 /** "Is this the same product?" — the CRM proposes, a person confirms. */
@@ -28,10 +40,20 @@ export function LinkSuggestions() {
     },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
+  const notSame = useMutation({
+    mutationFn: (v: { listingId: string; productId: string }) => api(`/listings/${v.listingId}/not-same`, { method: 'POST', body: { productId: v.productId } }),
+    onSuccess: (_, v) => {
+      setEdited(({ [v.listingId]: _gone, ...rest }) => rest);
+      toast("Запам'ятали, більше цю пару не запропонуємо");
+      return qc.invalidateQueries({ queryKey: ['listings', 'suggestions'] });
+    },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
 
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorNote error={q.error} />;
   const items = q.data.items.filter((s) => !hidden.has(s.listing.id));
+  const busy = link.isPending || notSame.isPending;
   const choice = (s: Suggestions['items'][number]): Choice => edited[s.listing.id] ?? { productId: s.candidates[0]!.productId, packSize: s.candidates[0]!.packSize };
   const strong = items.filter((s) => s.candidates[0]!.strong);
   return (
@@ -41,7 +63,7 @@ export function LinkSuggestions() {
           Схоже, це ті самі товари під різними назвами. Перевірте й підтвердьте.
           {q.data.unmatched > 0 && <> Ще <Link className="text-brand-700 hover:underline" to="/products?tab=listings&unlinked=1">{q.data.unmatched} без пари в каталозі</Link>.</>}
         </p>
-        {canEdit && strong.length > 1 && <button className="btn-primary" disabled={link.isPending} onClick={() => link.mutate(strong.map((s) => ({ listingId: s.listing.id, ...choice(s) })))}><Link2 className="size-4" /> Зв'язати всі впевнені ({strong.length})</button>}
+        {canEdit && strong.length > 1 && <button className="btn-primary" disabled={busy} onClick={() => link.mutate(strong.map((s) => ({ listingId: s.listing.id, ...choice(s) })))}><Link2 className="size-4" /> Зв'язати всі впевнені ({strong.length})</button>}
       </div>
       {!items.length ? (
         <Empty icon={<Check className="size-8" />} title="Немає що підтверджувати" hint="Нові пари з'являться після синхронізації товарів." />
@@ -65,15 +87,21 @@ export function LinkSuggestions() {
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                     <Badge className={current.strong ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-amber-50 text-amber-800 ring-amber-200'}>{current.strong ? 'майже напевно' : 'можливо'}</Badge>
                     {REASON[current.reason]}
+                    {current.doubts.length > 0 && <span className="text-amber-800">Перевірте: {current.doubts.map((d) => DOUBT[d]).join(', ')}</span>}
                     <label className="ml-auto flex items-center gap-1.5">у наборі
                       <input className="input w-16 py-0.5 text-right" type="number" min={1} max={1000} value={c.packSize} disabled={!canEdit} onChange={(e) => set({ packSize: Math.max(1, Math.round(Number(e.target.value) || 1)) })} /> шт
                     </label>
                   </div>
                 </div>
                 {canEdit && (
-                  <div className="flex gap-2">
-                    <button className="btn-secondary" disabled={link.isPending} onClick={() => link.mutate([{ listingId: s.listing.id, ...c }])}>Так, це він</button>
-                    <button className="btn-ghost" onClick={() => setHidden((h) => new Set(h).add(s.listing.id))}>Пропустити</button>
+                  <div className="flex flex-wrap gap-2">
+                    <button className="btn-secondary" disabled={busy} onClick={() => link.mutate([{ listingId: s.listing.id, ...c }])}>Так, це він</button>
+                    <Hint text="CRM запам'ятає відповідь і більше не запропонує цю пару. На таких відповідях вона вчиться підбирати точніше.">
+                      <button className="btn-ghost" disabled={busy} onClick={() => notSame.mutate({ listingId: s.listing.id, productId: c.productId })}>Ні, інший</button>
+                    </Hint>
+                    <Hint text="Сховати до наступного відкриття сторінки.">
+                      <button className="btn-ghost" onClick={() => setHidden((h) => new Set(h).add(s.listing.id))}>Пізніше</button>
+                    </Hint>
                   </div>
                 )}
               </li>
