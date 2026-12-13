@@ -92,7 +92,7 @@ function Plan() {
         </select>
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} /> Тільки з відмінностями</label>
         <div className="flex-1" />
-        {canSend && <Hint dot text="Поставити на маркетплейсах нові ціни й залишки для вибраних оголошень. Спершу покаже, що зміниться, і перепитає."><button className="btn-primary" disabled={!selected.length} onClick={() => setConfirming(true)}><Send className="size-4" /> Відправити{selected.length ? ` (${selected.length})` : ''}</button></Hint>}
+        {canSend && <Hint dot text="Поставити на маркетплейсах нові ціни й залишки для вибраних оголошень. Перед відправкою ви побачите всі зміни й підтвердите їх."><button className="btn-primary" disabled={!selected.length} onClick={() => setConfirming(true)}><Send className="size-4" /> Відправити{selected.length ? ` (${selected.length})` : ''}</button></Hint>}
       </div>
       {locked.length > 0 && <div className="border-b border-slate-100 p-3"><LockedNote>Закрито від змін: {locked.map((n) => `«${n}»`).join(', ')}. Ціни й залишки тут можна лише переглядати. <Link className="text-brand-700 hover:underline" to="/shops">Магазини</Link></LockedNote></div>}
       {plan.isPending ? (
