@@ -18,6 +18,8 @@ export const loginSchema = z.object({
 
 export const switchOrgSchema = z.object({ organizationId: z.uuid() });
 
+export const impersonateSchema = z.object({ userId: z.uuid(), organizationId: z.uuid().optional() });
+
 export const changePasswordSchema = z.object({ currentPassword: z.string().min(1), newPassword: password });
 
 export const forgotPasswordSchema = z.object({ email });

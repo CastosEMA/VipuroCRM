@@ -26,7 +26,7 @@ export function InboxPage() {
   });
 
   return (
-    <div className="card -m-4 flex h-[calc(100dvh-3.5rem)] overflow-hidden max-lg:rounded-none max-lg:border-0 lg:-m-2 lg:h-[calc(100dvh-2rem)]">
+    <div className="card -m-4 flex h-[calc(100dvh-3.5rem-var(--bar,0px))] overflow-hidden max-lg:rounded-none max-lg:border-0 lg:-m-2 lg:h-[calc(100dvh-2rem-var(--bar,0px))]">
       <div className={clsx('w-full shrink-0 flex-col border-slate-200 md:flex md:w-64 md:border-r lg:w-80', id ? 'hidden' : 'flex')}>
         <div className="space-y-2 border-b border-slate-100 p-3">
           <div className="flex items-center justify-between">

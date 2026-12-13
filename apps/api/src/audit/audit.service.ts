@@ -15,9 +15,11 @@ export interface AuditEntry {
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
-  record(auth: Pick<AuthContext, 'organizationId' | 'userId'>, entry: AuditEntry, tx?: Tx) {
+  record(auth: Pick<AuthContext, 'organizationId' | 'userId' | 'impersonatorId'>, entry: AuditEntry, tx?: Tx) {
+    // The owner must be able to tell their own actions from ours.
+    const data = auth.impersonatorId ? { ...(entry.data as Prisma.InputJsonObject | undefined), support: true } : (entry.data ?? {});
     return (tx ?? this.prisma).auditLog.create({
-      data: { organizationId: auth.organizationId, userId: auth.userId, ...entry, data: entry.data ?? {} },
+      data: { organizationId: auth.organizationId, userId: auth.userId, ...entry, data },
     });
   }
 

@@ -71,6 +71,8 @@ pnpm dev            # API on :4000, web on :5173
 
 Demo login: `demo@vipuro.local` / `demo-password-123`. The demo shops have sync turned off and a fake token. Status changes on them will fail on the Prom side, and that is expected.
 
+Platform admin (the person who runs the service): `admin@vipuro.local`, same password, opens `/admin` with every user and can sign in as any of them. The right is granted only in the database: `UPDATE "User" SET "isPlatformAdmin" = true WHERE email = '…';`. Each visit lasts up to 12 hours and is written to the client's audit log.
+
 ## Tests
 
 ```bash

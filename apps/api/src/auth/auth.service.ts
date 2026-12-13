@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
@@ -7,11 +7,20 @@ import type { Env } from '../config/env.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Role } from '../generated/prisma/enums.js';
-import type { AccessTokenPayload } from './auth.types.js';
+import { isActivePlatformAdmin } from './auth.guard.js';
+import type { AccessTokenPayload, AuthContext } from './auth.types.js';
 import type { LoginInput, RegisterInput } from './auth.schemas.js';
 
 /** Window in which re-presenting a just-rotated refresh token is treated as a lost response, not theft. */
 const REUSE_GRACE_MS = 30_000;
+
+/** A platform admin's visit to someone's account ends by itself, however often the page refreshes. */
+const IMPERSONATION_MS = 12 * 3_600_000;
+
+interface Impersonation {
+  adminId: string;
+  expiresAt: Date;
+}
 
 export interface ClientMeta {
   ip?: string;
@@ -113,21 +122,53 @@ export class AuthService {
           include: { user: { select: { isActive: true } } },
         })
       : null;
-    if (!membership || !membership.user.isActive) {
+    const adminGone = session.impersonatorId && !(await isActivePlatformAdmin(this.prisma, session.impersonatorId));
+    if (!membership || !membership.user.isActive || adminGone) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
       throw new UnauthorizedException('Access revoked');
     }
 
-    return this.rotate(previousId, session.familyId, session.userId, membership.organizationId, membership.role, meta);
+    const imp = session.impersonatorId ? { adminId: session.impersonatorId, expiresAt: session.expiresAt } : undefined;
+    return this.rotate(previousId, session.familyId, session.userId, membership.organizationId, membership.role, meta, imp);
   }
 
-  async switchOrganization(userId: string, organizationId: string, refreshToken: string | undefined, meta: ClientMeta) {
+  async switchOrganization({ userId, impersonatorId }: AuthContext, organizationId: string, refreshToken: string | undefined, meta: ClientMeta) {
     const membership = await this.prisma.membership.findUnique({
       where: { userId_organizationId: { userId, organizationId } },
     });
     if (!membership) throw new ForbiddenException('No access to this organization');
     if (refreshToken) await this.logout(refreshToken);
+    if (impersonatorId) return this.enterAs(impersonatorId, userId, organizationId, membership.role, meta);
     return this.startSession(userId, organizationId, membership.role, meta);
+  }
+
+  /** Signs a platform admin in as another user, without touching that user's password or sessions. */
+  async impersonate(adminId: string, input: { userId: string; organizationId?: string }, refreshToken: string | undefined, meta: ClientMeta) {
+    const user = await this.prisma.user.findUnique({ where: { id: input.userId }, include: { memberships: { orderBy: { createdAt: 'asc' } } } });
+    if (!user) throw new NotFoundException('Користувача не знайдено');
+    if (user.isPlatformAdmin) throw new ForbiddenException('Увійти від імені адміністратора не можна');
+    if (!user.isActive) throw new ForbiddenException('Акаунт вимкнено');
+    const membership = input.organizationId ? user.memberships.find((m) => m.organizationId === input.organizationId) : user.memberships[0];
+    if (!membership) throw new ForbiddenException('У користувача немає доступу до цієї організації');
+    const tokens = await this.enterAs(adminId, user.id, membership.organizationId, membership.role, meta);
+    if (refreshToken) await this.logout(refreshToken);
+    return tokens;
+  }
+
+  async stopImpersonation(auth: AuthContext, refreshToken: string | undefined, meta: ClientMeta) {
+    if (!auth.impersonatorId) throw new ForbiddenException('Ви у своєму акаунті');
+    const own = await this.prisma.membership.findFirst({ where: { userId: auth.impersonatorId }, orderBy: { createdAt: 'asc' } });
+    if (!own) throw new ForbiddenException('No access to this organization');
+    if (refreshToken) await this.logout(refreshToken);
+    return this.startSession(own.userId, own.organizationId, own.role, meta);
+  }
+
+  /** Every entry into an organization is written to that organization's own audit log. */
+  private async enterAs(adminId: string, userId: string, organizationId: string, role: Role, meta: ClientMeta) {
+    await this.prisma.auditLog.create({
+      data: { organizationId, userId: adminId, action: 'support.signed_in', entityType: 'User', entityId: userId, data: { support: true }, ip: meta.ip },
+    });
+    return this.rotate(null, randomUUID(), userId, organizationId, role, meta, { adminId, expiresAt: new Date(Date.now() + IMPERSONATION_MS) });
   }
 
   async logout(refreshToken: string) {
@@ -148,13 +189,15 @@ export class AuthService {
     await this.logoutAll(userId);
   }
 
-  async me(userId: string, organizationId: string) {
+  async me({ userId, organizationId, impersonatorId }: AuthContext) {
+    const admin = impersonatorId ? await this.prisma.user.findUnique({ where: { id: impersonatorId }, select: { id: true, name: true } }) : null;
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
         id: true,
         email: true,
         name: true,
+        isPlatformAdmin: true,
         memberships: { select: { role: true, organization: { select: { id: true, name: true, slug: true, plan: true } } } },
       },
     });
@@ -164,6 +207,8 @@ export class AuthService {
       organization: current?.organization ?? null,
       role: current?.role ?? null,
       organizations: user.memberships.map((m) => ({ ...m.organization, role: m.role })),
+      isPlatformAdmin: user.isPlatformAdmin && !admin,
+      impersonatedBy: admin,
     };
   }
 
@@ -178,13 +223,14 @@ export class AuthService {
     organizationId: string,
     role: Role,
     meta: ClientMeta,
+    imp?: Impersonation,
   ): Promise<IssuedTokens> {
     const { token, hash } = CryptoService.randomToken();
-    const refreshExpiresAt = new Date(Date.now() + this.env.REFRESH_TTL_DAYS * 86_400_000);
+    const refreshExpiresAt = imp?.expiresAt ?? new Date(Date.now() + this.env.REFRESH_TTL_DAYS * 86_400_000);
 
     await this.prisma.$transaction(async (tx) => {
       const created = await tx.session.create({
-        data: { userId, organizationId, familyId, tokenHash: hash, expiresAt: refreshExpiresAt, ip: meta.ip, userAgent: meta.userAgent?.slice(0, 300) },
+        data: { userId, organizationId, familyId, tokenHash: hash, expiresAt: refreshExpiresAt, impersonatorId: imp?.adminId, ip: meta.ip, userAgent: meta.userAgent?.slice(0, 300) },
       });
       if (previousId) {
         // Conditional update: if two refreshes race, only one wins.
@@ -196,7 +242,7 @@ export class AuthService {
       }
     });
 
-    const payload: AccessTokenPayload = { sub: userId, org: organizationId, role };
+    const payload: AccessTokenPayload = { sub: userId, org: organizationId, role, ...(imp && { imp: imp.adminId }) };
     const accessToken = await this.jwt.signAsync(payload, { expiresIn: this.env.JWT_ACCESS_TTL_SECONDS });
     return { accessToken, accessTokenExpiresIn: this.env.JWT_ACCESS_TTL_SECONDS, refreshToken: token, refreshExpiresAt };
   }

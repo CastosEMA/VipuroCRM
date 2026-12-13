@@ -150,8 +150,9 @@ export class ConversationsController {
 
   @Post(':id/read')
   @HttpCode(204)
-  read(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.conversations.markRead(auth.organizationId, id);
+  async read(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    if (auth.impersonatorId) return; // our look at a chat must not hide new messages from its owner
+    await this.conversations.markRead(auth.organizationId, id);
   }
 
   @Patch(':id')

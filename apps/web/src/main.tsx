@@ -7,6 +7,7 @@ import { Loading, ToastProvider } from './components/ui';
 import './index.css';
 import { ApiError } from './lib/api';
 import { AuthProvider, useAuth } from './lib/auth';
+import { AdminPage } from './pages/Admin';
 import { AuditPage } from './pages/Audit';
 import { AuthPage } from './pages/Auth';
 import { CustomerPage, CustomersPage } from './pages/Customers';
@@ -70,6 +71,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="shops" element={<ShopsPage />} />
                 <Route path="team" element={<TeamPage />} />
                 <Route path="audit" element={<AuditPage />} />
+                <Route path="admin" element={<AdminPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

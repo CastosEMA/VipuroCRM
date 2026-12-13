@@ -11,6 +11,8 @@ interface AuthState {
   register: (input: { organizationName: string; name: string; email: string; password: string }) => Promise<void>;
   logout: () => Promise<void>;
   switchOrganization: (organizationId: string) => Promise<void>;
+  impersonate: (input: { userId: string; organizationId: string }) => Promise<void>;
+  stopImpersonation: () => Promise<void>;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -45,6 +47,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     switchOrganization: async (organizationId) =>
       start((await api<{ accessToken: string }>('/auth/switch-organization', { method: 'POST', body: { organizationId } })).accessToken),
+    // A full reload, so nothing of one account stays on the screen of the other.
+    impersonate: async (input) => {
+      await api('/auth/impersonate', { method: 'POST', body: input });
+      window.location.assign('/');
+    },
+    stopImpersonation: async () => {
+      await api('/auth/stop-impersonation', { method: 'POST' });
+      window.location.assign('/admin');
+    },
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

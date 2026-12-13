@@ -17,6 +17,7 @@ interface Entry {
 }
 
 const ACTION_LABEL: Record<string, string> = {
+  'support.signed_in': 'Адміністратор сервісу зайшов в акаунт',
   'organization.created': 'Створено організацію',
   'organization.renamed': 'Перейменовано організацію',
   'member.added': 'Додано учасника',
@@ -54,7 +55,7 @@ export function AuditPage() {
               {log.data?.items.map((e) => (
                 <tr key={e.id} className="border-t border-slate-100 align-top">
                   <td className="td full whitespace-nowrap text-slate-500">{fmtDate(e.createdAt)}</td>
-                  <td className="td">{who(e.userId)}</td>
+                  <td className="td">{e.data.support ? 'Адміністратор сервісу' : who(e.userId)}</td>
                   <td className="td">{ACTION_LABEL[e.action] ?? e.action}</td>
                   <td className="td max-w-md truncate max-md:max-w-full font-mono text-xs text-slate-500">{Object.keys(e.data).length ? JSON.stringify(e.data) : ''}</td>
                 </tr>

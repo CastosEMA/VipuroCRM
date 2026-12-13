@@ -30,6 +30,15 @@ if (old) {
   await prisma.user.delete({ where: { id: old.id } });
 }
 
+// The service owner: sees every user at /admin and can sign in as them. Same password as the demo user.
+if (!(await prisma.user.findUnique({ where: { email: 'admin@vipuro.local' } }))) {
+  await prisma.user.create({
+    data: {
+      email: 'admin@vipuro.local', name: 'Адмін', isPlatformAdmin: true, passwordHash: await AuthService.hashPassword('demo-password-123'),
+      memberships: { create: { role: 'OWNER', organization: { create: { name: 'Vipuro Admin', slug: 'vipuro-admin' } } } },
+    },
+  });
+}
 const user = await prisma.user.create({ data: { email: EMAIL, name: 'Юрій', passwordHash: await AuthService.hashPassword('demo-password-123') } });
 const org = await prisma.organization.create({ data: { name: 'Vipuro Store', slug: `vipuro-demo-${Date.now()}` } });
 await prisma.membership.create({ data: { userId: user.id, organizationId: org.id, role: 'OWNER' } });

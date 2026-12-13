@@ -7,10 +7,11 @@ import { ZodPipe } from '../common/zod.js';
 import { AuthService, type ClientMeta, type IssuedTokens } from './auth.service.js';
 import { PasswordResetService } from './password-reset.service.js';
 import type { AuthContext } from './auth.types.js';
-import { Auth, Public } from './decorators.js';
+import { Auth, NoImpersonation, PlatformAdminOnly, Public } from './decorators.js';
 import {
   changePasswordSchema,
   forgotPasswordSchema,
+  impersonateSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
@@ -67,6 +68,7 @@ export class AuthController {
     this.clearCookie(res);
   }
 
+  @NoImpersonation()
   @HttpCode(204)
   @Post('logout-all')
   async logoutAll(@Auth() auth: AuthContext, @Res({ passthrough: true }) res: Response) {
@@ -82,10 +84,29 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const tokens = await this.auth.switchOrganization(auth.userId, body.organizationId, req.cookies?.[REFRESH_COOKIE], meta(req));
+    const tokens = await this.auth.switchOrganization(auth, body.organizationId, req.cookies?.[REFRESH_COOKIE], meta(req));
     return this.respond(res, tokens);
   }
 
+  @PlatformAdminOnly()
+  @HttpCode(200)
+  @Post('impersonate')
+  async impersonate(
+    @Auth() auth: AuthContext,
+    @Body(new ZodPipe(impersonateSchema)) body: { userId: string; organizationId?: string },
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.respond(res, await this.auth.impersonate(auth.userId, body, req.cookies?.[REFRESH_COOKIE], meta(req)));
+  }
+
+  @HttpCode(200)
+  @Post('stop-impersonation')
+  async stopImpersonation(@Auth() auth: AuthContext, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.respond(res, await this.auth.stopImpersonation(auth, req.cookies?.[REFRESH_COOKIE], meta(req)));
+  }
+
+  @NoImpersonation()
   @HttpCode(204)
   @Post('change-password')
   async changePassword(
@@ -116,7 +137,7 @@ export class AuthController {
 
   @Get('me')
   me(@Auth() auth: AuthContext) {
-    return this.auth.me(auth.userId, auth.organizationId);
+    return this.auth.me(auth);
   }
 
   private respond(res: Response, tokens: IssuedTokens) {

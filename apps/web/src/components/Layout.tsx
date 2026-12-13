@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Boxes, ChevronDown, LayoutDashboard, LogOut, Menu, MessagesSquare, ScrollText, ShoppingBag, Store, Tags, Users, UsersRound, X } from 'lucide-react';
+import { Boxes, ChevronDown, LayoutDashboard, LogOut, Menu, MessagesSquare, ScrollText, ShieldCheck, ShoppingBag, Store, Tags, Users, UsersRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
-import { api } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ROLE_LABEL, hasRole } from '../lib/format';
 import type { Role } from '../lib/types';
+import { useToast } from './ui';
 
-const NAV: { to: string; label: string; icon: typeof LayoutDashboard; min?: Role; badge?: 'unread' }[] = [
+const NAV: { to: string; label: string; icon: typeof LayoutDashboard; min?: Role; platform?: boolean; badge?: 'unread' }[] = [
   { to: '/', label: 'Огляд', icon: LayoutDashboard },
   { to: '/orders', label: 'Замовлення', icon: ShoppingBag },
   { to: '/inbox', label: 'Чати', icon: MessagesSquare, badge: 'unread' },
@@ -18,10 +19,12 @@ const NAV: { to: string; label: string; icon: typeof LayoutDashboard; min?: Role
   { to: '/shops', label: 'Магазини', icon: Store },
   { to: '/team', label: 'Команда', icon: UsersRound },
   { to: '/audit', label: 'Журнал дій', icon: ScrollText, min: 'ADMIN' },
+  { to: '/admin', label: 'Адмін-панель', icon: ShieldCheck, platform: true },
 ];
 
 export function Layout() {
-  const { me, role, logout, switchOrganization } = useAuth();
+  const { me, role, logout, switchOrganization, stopImpersonation } = useAuth();
+  const toast = useToast();
   const [orgMenu, setOrgMenu] = useState(false);
   const [menu, setMenu] = useState(false);
   const { pathname } = useLocation();
@@ -85,7 +88,7 @@ export function Layout() {
           )}
         </div>
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-3">
-          {NAV.filter((n) => !n.min || hasRole(role, n.min)).map((n) => (
+          {NAV.filter((n) => !n.min || hasRole(role, n.min)).filter((n) => !n.platform || me?.isPlatformAdmin).map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
@@ -115,7 +118,17 @@ export function Layout() {
           </div>
         </div>
       </aside>
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      {/* --bar lets full-height pages (chats) leave room for the banner. */}
+      <main className={clsx('min-h-0 min-w-0 flex-1 overflow-y-auto', me?.impersonatedBy && '[--bar:3rem]')}>
+        {me?.impersonatedBy && (
+          <div className="sticky top-0 z-20 flex items-center h-12 gap-3 bg-amber-400 px-4 text-sm text-amber-950">
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate font-semibold">{me.user.name} ({me.user.email})</div>
+              <div className="truncate text-xs">Ви в чужому акаунті, усі дії справжні</div>
+            </div>
+            <button className="btn-secondary shrink-0" onClick={() => void stopImpersonation().catch((e) => toast(errorMessage(e), 'error'))}>Вийти</button>
+          </div>
+        )}
         <div className="mx-auto max-w-[1400px] p-4 lg:p-6">
           <Outlet />
         </div>

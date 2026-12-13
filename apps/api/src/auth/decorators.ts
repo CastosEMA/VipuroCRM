@@ -8,6 +8,14 @@ export const MIN_ROLE = 'auth:minRole';
 /** Route is reachable without an access token. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
+/** Only the people who run the service, and only as themselves. */
+export const PLATFORM_ADMIN = 'auth:platformAdmin';
+export const PlatformAdminOnly = () => SetMetadata(PLATFORM_ADMIN, true);
+
+/** Not available to a platform admin signed in as someone else. */
+export const NO_IMPERSONATION = 'auth:noImpersonation';
+export const NoImpersonation = () => SetMetadata(NO_IMPERSONATION, true);
+
 /** Minimum role in the current organization (hierarchical). */
 export const RequireRole = (role: Role) => SetMetadata(MIN_ROLE, role);
 

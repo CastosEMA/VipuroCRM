@@ -23,12 +23,15 @@ model User {
   passwordHash String
   name         String
   isActive     Boolean   @default(true)
+  /// Runs the whole service: sees every user and can sign in as them. Granted only in the database, never through the API.
+  isPlatformAdmin Boolean @default(false)
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
   memberships Membership[]
   sessions    Session[]
+  impersonations Session[] @relation("impersonator")
   resets      PasswordReset[]
 }
 
@@ -107,11 +110,15 @@ model Session {
   expiresAt      DateTime
   revokedAt      DateTime?
   replacedBy     String?   @db.Uuid
+  /// Set when a platform admin is signed in as this user.
+  impersonatorId String?   @db.Uuid
   createdAt      DateTime  @default(now())
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  impersonator   User?     @relation("impersonator", fields: [impersonatorId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([familyId])
+  @@index([impersonatorId])
 }
 
 // ─────────────────────────────── Shops ────────────────────────────────────

@@ -15,6 +15,9 @@ export interface Me {
   organization: { id: string; name: string; slug: string; plan: string } | null;
   role: Role | null;
   organizations: { id: string; name: string; slug: string; plan: string; role: Role }[];
+  isPlatformAdmin: boolean;
+  /** The platform admin signed in as this user. */
+  impersonatedBy: { id: string; name: string } | null;
 }
 
 export interface ShopRef {
