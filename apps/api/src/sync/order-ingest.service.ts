@@ -13,6 +13,8 @@ export interface IngestShop {
   organizationId: string;
   /** Orders shipped before this moment never touch stock. */
   connectedAt?: Date;
+  /** Old orders loaded for the record: they never touch stock, whatever their status says. */
+  past?: boolean;
 }
 
 export type IngestResult = 'created' | 'updated' | 'unchanged';
@@ -76,7 +78,7 @@ export class OrderIngestService {
             status: o.status,
             trackingNumber: o.trackingNumber,
             placedAt: o.placedAt,
-            stockTracked: RESERVING.has(o.status) || !shop.connectedAt || o.placedAt >= shop.connectedAt,
+            stockTracked: !shop.past && (RESERVING.has(o.status) || !shop.connectedAt || o.placedAt >= shop.connectedAt),
             items: { create: items },
             events: { create: { type: 'CREATED', data: { status: o.status, externalStatus: o.externalStatus, source: 'sync' } } },
           },

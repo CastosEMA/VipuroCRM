@@ -198,7 +198,7 @@ export class AuthService {
         email: true,
         name: true,
         isPlatformAdmin: true,
-        memberships: { select: { role: true, organization: { select: { id: true, name: true, slug: true, plan: true } } } },
+        memberships: { select: { role: true, splitChart: true, organization: { select: { id: true, name: true, slug: true, plan: true } } } },
       },
     });
     const current = user.memberships.find((m) => m.organization.id === organizationId);
@@ -206,10 +206,15 @@ export class AuthService {
       user: { id: user.id, email: user.email, name: user.name },
       organization: current?.organization ?? null,
       role: current?.role ?? null,
+      splitChart: current?.splitChart ?? true,
       organizations: user.memberships.map((m) => ({ ...m.organization, role: m.role })),
       isPlatformAdmin: user.isPlatformAdmin && !admin,
       impersonatedBy: admin,
     };
+  }
+
+  async setPreferences({ userId, organizationId }: AuthContext, prefs: { splitChart: boolean }) {
+    return this.prisma.membership.update({ where: { userId_organizationId: { userId, organizationId } }, data: prefs, select: { splitChart: true } });
   }
 
   private async startSession(userId: string, organizationId: string, role: Role, meta: ClientMeta) {

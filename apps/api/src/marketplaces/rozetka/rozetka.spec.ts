@@ -143,6 +143,13 @@ describe('Rozetka adapter', () => {
     expect(calls[0]!.url.searchParams.get('sort')).toBe('-changed');
   });
 
+  it('asks for a period by the days orders were placed', async () => {
+    const { adapter, calls } = adapterWith(ok({ orders: [rozetkaOrder({ id: 3, changed: '2026-05-01 12:00:00' })], _meta: { totalCount: 1, pageCount: 1, currentPage: 1, perPage: 20 } }));
+    await collect(adapter.fetchOrders(creds, { placed: { from: new Date('2026-04-01T10:00:00Z'), to: new Date('2026-05-01T10:00:00Z') } }));
+    expect(Object.fromEntries(calls[0]!.url.searchParams)).toMatchObject({ created_from: '2026-04-01', created_to: '2026-05-01' });
+    expect(calls[0]!.url.searchParams.has('changed_from')).toBe(false);
+  });
+
   it('recognises a rejected token although Rozetka answers HTTP 200', async () => {
     const { adapter } = adapterWith({ success: false, errors: { message: 'invalid_credentials', code: 5401, description: 'Спроба неавторизованого доступу', details: null } });
     await expect(adapter.testConnection(creds)).rejects.toBeInstanceOf(MarketplaceAuthError);

@@ -16,6 +16,7 @@ import {
   type NormalizedOrder,
   type StatusChangeOptions,
   INITIAL_ORDERS_DAYS,
+  type FetchOrdersOptions,
 } from '../marketplace.types.js';
 import { ROZETKA_CANCEL_REASONS, mapRozetkaChat, mapRozetkaGoods, mapRozetkaCategory, mapRozetkaOrder, mapRozetkaParams, mapRozetkaStatus } from './rozetka.mapper.js';
 import type { RozetkaChat, RozetkaCredentials, RozetkaGoods, RozetkaCategory, RozetkaMeta, RozetkaOrder, RozetkaParam } from './rozetka.types.js';
@@ -66,8 +67,10 @@ export class RozetkaAdapter implements MarketplaceAdapter<RozetkaCredentials> {
    * The API filters by calendar day only, so pages come newest-change-first
    * and we stop at the first order older than the cursor.
    */
-  async *fetchOrders(creds: RozetkaCredentials, opts: { modifiedSince?: Date }): AsyncIterable<NormalizedOrder> {
-    const filter = opts.modifiedSince
+  async *fetchOrders(creds: RozetkaCredentials, opts: FetchOrdersOptions): AsyncIterable<NormalizedOrder> {
+    const filter = opts.placed
+      ? { created_from: kyivDay(opts.placed.from), created_to: kyivDay(opts.placed.to), sort: '-id' }
+      : opts.modifiedSince
       ? { changed_from: kyivDay(opts.modifiedSince), sort: '-changed' }
       : { created_from: kyivDay(new Date(Date.now() - INITIAL_ORDERS_DAYS * 86_400_000)), sort: '-id' };
     for (let page = 1; page <= MAX_PAGES; page++) {

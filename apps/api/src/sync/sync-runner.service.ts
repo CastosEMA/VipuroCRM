@@ -1,17 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Prisma } from '../generated/prisma/client.js';
 import type { SyncKind } from '../generated/prisma/enums.js';
 import { MarketplaceRegistry } from '../marketplaces/marketplace.registry.js';
-import { MarketplaceAuthError } from '../marketplaces/marketplace.types.js';
+import { HISTORY_DAYS, INITIAL_ORDERS_DAYS, MarketplaceAuthError, type MarketplaceAdapter } from '../marketplaces/marketplace.types.js';
 import { PricingService } from '../pricing/pricing.service.js';
 import { ConversationIngestService } from './conversation-ingest.service.js';
 import { ListingIngestService } from './listing-ingest.service.js';
-import { OrderIngestService, type IngestResult } from './order-ingest.service.js';
-import { CURSOR_OVERLAP_MS, STALE_RUN_MS } from './sync.constants.js';
+import { OrderIngestService, type IngestResult, type IngestShop } from './order-ingest.service.js';
+import { CURSOR_OVERLAP_MS, HISTORY_BUDGET_MS, HISTORY_KEY, HISTORY_STEP_DAYS, STALE_RUN_MS } from './sync.constants.js';
 
 const MAX_ITEM_ERRORS = 25;
+const DAY = 86_400_000;
 
 @Injectable()
 export class SyncRunner {
@@ -74,10 +74,12 @@ export class SyncRunner {
         for await (const l of adapter.fetchListings(creds, { modifiedSince: cursor })) await guard(l.externalId, () => this.listings.ingest(ingestShop, l));
       }
 
+      if (kind === 'ORDERS' && !itemErrors.length) counts.created += await this.loadHistory(adapter, creds, ingestShop, state[HISTORY_KEY]);
+
       // Advance the cursor only if every item made it in; otherwise retry the window next time.
-      const nextState: Prisma.InputJsonObject = itemErrors.length ? state : { ...state, [kind]: startedAt.toISOString() };
       await this.prisma.$transaction([
-        this.prisma.shop.update({ where: { id: shopId }, data: { syncState: nextState, status: 'ACTIVE', lastError: null } }),
+        ...(itemErrors.length ? [] : [this.saveState(shopId, { [kind]: startedAt.toISOString() })]),
+        this.prisma.shop.update({ where: { id: shopId }, data: { status: 'ACTIVE', lastError: null } }),
         this.prisma.syncRun.update({
           where: { id: run.id },
           data: {
@@ -100,6 +102,46 @@ export class SyncRunner {
       this.logger.warn({ shopId, kind, err: message, isAuth }, 'Sync run failed');
       return { runId: run.id, ...counts, failed: message };
     }
+  }
+
+  /**
+   * Orders older than the first sync, a month at a time from newest to oldest, over as many runs as it takes.
+   * Only adds what is missing. A failure here never fails the sync: the next run goes on from the same month.
+   */
+  private async loadHistory(adapter: MarketplaceAdapter, creds: unknown, shop: IngestShop & { connectedAt: Date }, reached?: string) {
+    const floor = shop.connectedAt.getTime() - HISTORY_DAYS * DAY;
+    const deadline = Date.now() + HISTORY_BUDGET_MS;
+    // A day of overlap with what the first sync has loaded.
+    let to = reached ? Date.parse(reached) : Date.now() - (INITIAL_ORDERS_DAYS - 1) * DAY;
+    let created = 0;
+    try {
+      while (to > floor && Date.now() < deadline) {
+        const from = Math.max(floor, to - HISTORY_STEP_DAYS * DAY);
+        let failed = 0;
+        for await (const o of adapter.fetchOrders(creds, { placed: { from: new Date(from), to: new Date(to) } })) {
+          const known = await this.prisma.order.findUnique({ where: { shopId_externalId: { shopId: shop.id, externalId: o.externalId } }, select: { id: true } });
+          if (known) continue;
+          try {
+            await this.orders.ingest({ ...shop, past: true }, o);
+            created++;
+          } catch (err) {
+            // One broken old order must not keep the rest away.
+            this.logger.error({ shopId: shop.id, id: o.externalId, err }, 'Failed to ingest a past order');
+            if (++failed >= MAX_ITEM_ERRORS) throw err;
+          }
+        }
+        to = from;
+        await this.saveState(shop.id, { [HISTORY_KEY]: new Date(to).toISOString() });
+      }
+    } catch (err) {
+      this.logger.warn({ shopId: shop.id, err: (err as Error).message }, 'Loading past orders stopped, will go on later');
+    }
+    return created;
+  }
+
+  /** Merged in the database: syncs of different kinds run side by side and must not undo each other's marks. */
+  private saveState(shopId: string, patch: Record<string, string>) {
+    return this.prisma.$executeRaw`UPDATE "Shop" SET "syncState" = "syncState" || ${JSON.stringify(patch)}::jsonb WHERE id = ${shopId}::uuid`;
   }
 
   /** Orders are already saved, so a failed push must not fail the sync; it is retried on the next run. */

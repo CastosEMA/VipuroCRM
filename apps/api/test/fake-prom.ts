@@ -1,12 +1,15 @@
 import { PromAdapter } from '../src/marketplaces/prom/prom.adapter.js';
 import { RozetkaAdapter } from '../src/marketplaces/rozetka/rozetka.adapter.js';
-import type { ExternalCategory, ListingAttribute, ListingUpdate, NormalizedConversation, NormalizedListing, NormalizedOrder } from '../src/marketplaces/marketplace.types.js';
+import type { ExternalCategory, FetchOrdersOptions, ListingAttribute, ListingUpdate, NormalizedConversation, NormalizedListing, NormalizedOrder } from '../src/marketplaces/marketplace.types.js';
 import type { OrderStatus } from '../src/generated/prisma/enums.js';
 import { MarketplaceAuthError } from '../src/marketplaces/marketplace.types.js';
 
 /** Prom adapter with the real mapping rules but in-memory data instead of HTTP. */
 export class FakePromAdapter extends PromAdapter {
   orders: NormalizedOrder[] = [];
+  /** Older than the first sync reaches: given out only when a period is asked for. */
+  past: NormalizedOrder[] = [];
+  pastDown = false;
   conversations: NormalizedConversation[] = [];
   pushed: { externalId: string; status: OrderStatus }[] = [];
   sent: { room: string; body: string }[] = [];
@@ -21,8 +24,15 @@ export class FakePromAdapter extends PromAdapter {
     return {};
   }
 
-  override async *fetchOrders() {
+  override async *fetchOrders(_c: unknown, { placed }: FetchOrdersOptions) {
     if (this.rejectToken) throw new MarketplaceAuthError();
+    if (placed) {
+      for (const o of this.past.filter((p) => p.placedAt >= placed.from && p.placedAt <= placed.to)) {
+        if (this.pastDown) throw new Error('Prom is down');
+        yield structuredClone(o);
+      }
+      return;
+    }
     for (const o of this.orders) yield structuredClone(o);
   }
 
@@ -75,7 +85,8 @@ export class FakeRozetkaAdapter extends RozetkaAdapter {
     return {};
   }
 
-  override async *fetchOrders() {
+  override async *fetchOrders(_c: unknown, { placed }: FetchOrdersOptions) {
+    if (placed) return;
     for (const o of this.orders) yield structuredClone(o);
   }
 

@@ -8,8 +8,17 @@ import type {
   PaymentStatus,
 } from '../generated/prisma/enums.js';
 
-/** How far back the first order sync of a newly connected shop goes. */
+/** How far back the first order sync of a newly connected shop goes. Older orders follow in the background. */
 export const INITIAL_ORDERS_DAYS = 90;
+/** How far back that background load goes. */
+export const HISTORY_DAYS = 3 * 365;
+
+export interface FetchOrdersOptions {
+  /** Orders changed since this moment. */
+  modifiedSince?: Date;
+  /** Orders placed in this period, whole days included. Used to load the past piece by piece. */
+  placed?: { from: Date; to: Date };
+}
 
 /** Marketplace-agnostic shapes every adapter produces. Money in minor units. */
 
@@ -158,7 +167,7 @@ export interface MarketplaceAdapter<C = unknown> {
   readonly cancelReasons: readonly { value: string; label: string }[];
 
   testConnection(creds: C): Promise<{ externalAccountId?: string }>;
-  fetchOrders(creds: C, opts: { modifiedSince?: Date }): AsyncIterable<NormalizedOrder>;
+  fetchOrders(creds: C, opts: FetchOrdersOptions): AsyncIterable<NormalizedOrder>;
   /** Returns the new marketplace-native status, or null when the status is CRM-only. */
   pushOrderStatus(creds: C, externalId: string, status: OrderStatus, opts: StatusChangeOptions): Promise<string | null>;
   pushTracking(creds: C, externalId: string, trackingNumber: string, provider: string | null): Promise<void>;

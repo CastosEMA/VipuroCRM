@@ -90,6 +90,9 @@ export const STATUS_DOT: Record<OrderStatus, string> = {
 
 export const PAYMENT_LABEL: Record<PaymentStatus, string> = { UNPAID: 'Не оплачено', PAID: 'Оплачено', REFUNDED: 'Повернено', PAID_OUT: 'Виплачено' };
 
+/** Fixed per marketplace, whatever else is on the chart. Checked to be told apart by colour-blind people. */
+export const MARKETPLACE_COLOR: Partial<Record<Marketplace, string>> = { PROM: '#7b2fd0', ROZETKA: '#00a046' };
+
 export const MARKETPLACE_LABEL: Record<Marketplace, string> = { PROM: 'Prom.ua', ROZETKA: 'Rozetka', OLX: 'OLX' };
 
 /** A shop's name for plain text, where no logo tells the marketplace. */

@@ -5,7 +5,7 @@ import { ErrorNote, Loading, MarketplaceBadge, PageHeader, useToast } from '../c
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtDate } from '../lib/format';
-import type { Marketplace } from '../lib/types';
+import type { Marketplace, Me } from '../lib/types';
 
 type Kind = 'orders' | 'chats' | 'parcels';
 type Status = { available: boolean; connected: boolean; connectedAt: string | null; muted: string[]; shops: { id: string; name: string; marketplace: Marketplace }[] } & Record<Kind, boolean>;
@@ -22,8 +22,33 @@ export function SettingsPage() {
     <>
       <PageHeader title="Налаштування" />
       <TelegramSettings />
+      <ChartSettings />
       <MatchSharing />
     </>
+  );
+}
+
+function ChartSettings() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { me } = useAuth();
+  const save = useMutation({
+    mutationFn: (splitChart: boolean) => api<{ splitChart: boolean }>('/auth/me', { method: 'PATCH', body: { splitChart } }),
+    onSuccess: (r) => qc.setQueryData<Me>(['me'], (old) => old && { ...old, ...r }),
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  if (!me) return null;
+  return (
+    <section className="mt-8">
+      <h2 className="mb-3 text-base font-semibold">Графік на «Огляді»</h2>
+      <label className="card flex max-w-2xl items-start gap-3 p-5">
+        <input type="checkbox" className="mt-0.5 size-4 shrink-0" disabled={Boolean(me.impersonatedBy) || save.isPending} checked={me.splitChart} onChange={(e) => save.mutate(e.target.checked)} />
+        <span>
+          <span className="block text-sm font-medium">Показувати статистику за магазинами</span>
+          <span className="block text-xs text-slate-500">Кожен стовпчик поділено за кольорами: Prom фіолетовий, Rozetka зелений. Видно, скільки приніс кожен.</span>
+        </span>
+      </label>
+    </section>
   );
 }
 

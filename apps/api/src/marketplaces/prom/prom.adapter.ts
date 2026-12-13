@@ -16,6 +16,7 @@ import {
   type NormalizedOrder,
   type StatusChangeOptions,
   INITIAL_ORDERS_DAYS,
+  type FetchOrdersOptions,
 } from '../marketplace.types.js';
 import {
   PROM_CANCEL_REASONS,
@@ -50,8 +51,10 @@ export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
     return {};
   }
 
-  async *fetchOrders(creds: PromCredentials, opts: { modifiedSince?: Date }): AsyncIterable<NormalizedOrder> {
-    const filter = opts.modifiedSince
+  async *fetchOrders(creds: PromCredentials, opts: FetchOrdersOptions): AsyncIterable<NormalizedOrder> {
+    const filter = opts.placed
+      ? { date_from: formatPromQueryDate(opts.placed.from, 'kyiv'), date_to: formatPromQueryDate(opts.placed.to, 'kyiv') }
+      : opts.modifiedSince
       ? { last_modified_from: formatPromQueryDate(opts.modifiedSince, 'kyiv') }
       : { date_from: formatPromQueryDate(new Date(Date.now() - INITIAL_ORDERS_DAYS * 86_400_000), 'kyiv') };
     let lastId: number | undefined;

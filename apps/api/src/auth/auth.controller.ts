@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Patch, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { ENV } from '../config/config.module.js';
@@ -13,6 +13,7 @@ import {
   forgotPasswordSchema,
   impersonateSchema,
   loginSchema,
+  preferencesSchema,
   registerSchema,
   resetPasswordSchema,
   switchOrgSchema,
@@ -138,6 +139,12 @@ export class AuthController {
   @Get('me')
   me(@Auth() auth: AuthContext) {
     return this.auth.me(auth);
+  }
+
+  @NoImpersonation()
+  @Patch('me')
+  setPreferences(@Auth() auth: AuthContext, @Body(new ZodPipe(preferencesSchema)) body: { splitChart: boolean }) {
+    return this.auth.setPreferences(auth, body);
   }
 
   private respond(res: Response, tokens: IssuedTokens) {

@@ -3,9 +3,10 @@ import { AlertTriangle, Store } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { MonthPicker } from '../components/MonthPicker';
-import { RevenueChart } from '../components/RevenueChart';
+import { RevenueChart, type ChartDay } from '../components/RevenueChart';
 import { Empty, Loading, MarketplaceBadge, PageHeader, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { fmtMoney, fmtMonth, shopLabel } from '../lib/format';
 import type { Marketplace, OrderStatus } from '../lib/types';
 
@@ -24,13 +25,14 @@ interface Summary {
   lowStockProducts: number;
   byStatus: Partial<Record<OrderStatus, number>>;
   byShop: { shop: { id: string; name: string; marketplace: Marketplace } | null; orders: number; revenue: number }[];
-  daily: { day: string; orders: number; revenue: number }[];
+  daily: ChartDay[];
   shopsWithErrors: { id: string; name: string; marketplace: Marketplace; status: string; lastError: string | null }[];
 }
 
 const PERIODS = [7, 30, 90];
 
 export function DashboardPage() {
+  const { me } = useAuth();
   const [days, setDays] = useState(30);
   const [month, setMonth] = useState('');
   const { data, isPending, isPlaceholderData } = useQuery({
@@ -74,9 +76,9 @@ export function DashboardPage() {
           <div className="card p-4 sm:p-5">
             <div className="text-sm text-slate-500">Виручка {label} (без скасованих)</div>
             <div className="mt-1 text-4xl sm:text-5xl font-semibold tracking-tight tabular">{fmtMoney(data.revenue, true)}</div>
-            {data.completeFrom && <div className="mt-1 text-xs text-slate-500">Дані неповні: замовлення завантажено з {new Date(data.completeFrom).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' })}</div>}
+            {data.completeFrom && <div className="mt-1 text-xs text-slate-500">Старіші замовлення ще завантажуються. Поки є з {new Date(data.completeFrom).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' })}</div>}
             <div className="mt-6">
-              <RevenueChart data={data.daily} label={label} />
+              <RevenueChart data={data.daily} label={label} split={me?.splitChart ?? true} />
             </div>
           </div>
 

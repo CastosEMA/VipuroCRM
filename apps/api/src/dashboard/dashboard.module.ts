@@ -5,8 +5,10 @@ import type { AuthContext } from '../auth/auth.types.js';
 import { daysBetween, kyivDay, kyivDayStart } from '../common/kyiv-time.js';
 import { ZodPipe } from '../common/zod.js';
 import { PrismaService } from '../database/prisma.service.js';
+import type { Marketplace } from '../generated/prisma/enums.js';
 import { INITIAL_ORDERS_DAYS } from '../marketplaces/marketplace.types.js';
 import { OPEN_STATUSES } from '../orders/order-status.js';
+import { HISTORY_KEY } from '../sync/sync.constants.js';
 
 const DAY = 86_400_000;
 const query = z.object({
@@ -30,24 +32,31 @@ export class DashboardService {
       this.prisma.order.aggregate({ where: { ...baseWhere, status: { notIn: [...EXCLUDED] } }, _sum: { total: true, commission: true }, _count: true }),
       this.prisma.order.groupBy({ by: ['status'], where: baseWhere, _count: true }),
       this.prisma.order.groupBy({ by: ['shopId'], where: { ...baseWhere, status: { notIn: [...EXCLUDED] } }, _sum: { total: true }, _count: true }),
-      this.prisma.shop.findMany({ where: { organizationId }, select: { id: true, name: true, marketplace: true, status: true, lastError: true, createdAt: true } }),
+      this.prisma.shop.findMany({ where: { organizationId }, select: { id: true, name: true, marketplace: true, status: true, lastError: true, createdAt: true, syncState: true } }),
       this.prisma.conversation.count({ where: { organizationId, status: 'OPEN', unreadCount: { gt: 0 } } }),
       this.prisma.product.count({ where: { organizationId, isArchived: false, stockOnHand: { lte: 3 } } }),
       // Day buckets in Kyiv time so "today" matches the merchant's day. The column holds UTC without saying so.
-      this.prisma.$queryRaw<{ day: string; orders: bigint; revenue: bigint | null }[]>`
-        SELECT to_char("placedAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD') AS day,
+      this.prisma.$queryRaw<{ day: string; marketplace: Marketplace; orders: bigint; revenue: bigint }[]>`
+        SELECT to_char(o."placedAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD') AS day,
+               s.marketplace::text AS marketplace,
                count(*) AS orders,
-               sum(total) FILTER (WHERE status NOT IN ('CANCELED', 'RETURNED')) AS revenue
-        FROM "Order"
-        WHERE "organizationId" = ${organizationId}::uuid AND "placedAt" >= ${since} AND "placedAt" < ${until}
-        GROUP BY 1 ORDER BY 1`,
+               sum(o.total) AS revenue
+        FROM "Order" o JOIN "Shop" s ON s.id = o."shopId"
+        WHERE o."organizationId" = ${organizationId}::uuid AND o."placedAt" >= ${since} AND o."placedAt" < ${until}
+          AND o.status NOT IN ('CANCELED', 'RETURNED')
+        GROUP BY 1, 2`,
     ]);
 
     const openOrders = await this.prisma.order.count({ where: { organizationId, status: { in: [...OPEN_STATUSES] } } });
-    const shopById = new Map(shops.map(({ createdAt: _, ...s }) => [s.id, s]));
-    const byDay = new Map(daily.map((d) => [d.day, d]));
-    // Older orders of a shop were never loaded, so a period before this day may miss some.
-    const completeFrom = shops.length ? kyivDay(new Date(Math.max(...shops.map((s) => s.createdAt.getTime())) - INITIAL_ORDERS_DAYS * DAY)) : null;
+    const shopById = new Map(shops.map(({ createdAt: _, syncState: __, ...s }) => [s.id, s]));
+    const byDay = new Map<string, typeof daily>();
+    for (const d of daily) byDay.set(d.day, [...(byDay.get(d.day) ?? []), d]);
+    // Past orders arrive in the background: a period before this day may still miss some.
+    const loadedSince = (s: (typeof shops)[number]) => {
+      const reached = (s.syncState as Record<string, string> | null)?.[HISTORY_KEY];
+      return reached ? Date.parse(reached) : s.createdAt.getTime() - INITIAL_ORDERS_DAYS * DAY;
+    };
+    const completeFrom = shops.length ? kyivDay(new Date(Math.max(...shops.map(loadedSince)))) : null;
     const revenue = totals._sum.total ?? 0;
 
     return {
@@ -66,7 +75,10 @@ export class DashboardService {
       byShop: byShopRaw
         .map((s) => ({ shop: shopById.get(s.shopId) ?? null, orders: s._count, revenue: s._sum.total ?? 0 }))
         .sort((a, b) => b.revenue - a.revenue),
-      daily: daysBetween(from, to).map((day) => ({ day, orders: Number(byDay.get(day)?.orders ?? 0), revenue: Number(byDay.get(day)?.revenue ?? 0) })),
+      daily: daysBetween(from, to).map((day) => {
+        const parts = (byDay.get(day) ?? []).map((p) => ({ marketplace: p.marketplace, orders: Number(p.orders), revenue: Number(p.revenue) }));
+        return { day, orders: parts.reduce((n, p) => n + p.orders, 0), revenue: parts.reduce((n, p) => n + p.revenue, 0), parts };
+      }),
       shopsWithErrors: [...shopById.values()].filter((s) => s.status !== 'ACTIVE' || s.lastError),
     };
   }

@@ -277,6 +277,55 @@ describe('Dashboard', () => {
     expect(res.body.daily).toHaveLength(7);
   });
 
+  it('loads orders older than the first sync bit by bit, without touching stock', async () => {
+    const { token } = await registerOrg(app);
+    const shopId = await connectShop(token);
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    fake.orders = [mapPromOrder(promOrder({ id: 8201, date_created: ago(10) }))];
+    fake.past = [mapPromOrder(promOrder({ id: 8202, date_created: ago(150) })), mapPromOrder(promOrder({ id: 8203, date_created: ago(700) }))];
+    try {
+      const loaded = async () => (await prisma.order.findMany({ where: { shopId }, orderBy: { placedAt: 'desc' } })).map((o) => `${o.externalId}:${o.stockTracked}`);
+      fake.pastDown = true;
+      expect(await runner.run(shopId, 'ORDERS', { manual: true })).toMatchObject({ created: 1, errors: 0 }); // new orders are not held up
+      expect(await loaded()).toEqual(['8201:true']);
+      expect((await api().get('/api/dashboard?days=365').set(auth(token)).expect(200)).body.completeFrom).toEqual(expect.any(String));
+
+      fake.pastDown = false;
+      expect(await runner.run(shopId, 'ORDERS', { manual: true })).toMatchObject({ created: 2 });
+      expect(await loaded()).toEqual(['8201:true', '8202:false', '8203:false']);
+      const { syncState } = await prisma.shop.findUniqueOrThrow({ where: { id: shopId } });
+      expect(syncState).toMatchObject({ ORDERS: expect.any(String), ORDERS_HISTORY: expect.any(String) });
+      const res = await api().get('/api/dashboard?days=365').set(auth(token)).expect(200);
+      expect(res.body).toMatchObject({ orders: 2, completeFrom: null });
+
+      fake.past = [mapPromOrder(promOrder({ id: 8204, date_created: ago(200) }))];
+      expect(await runner.run(shopId, 'ORDERS', { manual: true })).toMatchObject({ created: 0 }); // done once, never again
+    } finally {
+      fake.past = [];
+      fake.pastDown = false;
+    }
+  });
+
+  it('divides each day by marketplace and remembers who switched that off', async () => {
+    const { token } = await registerOrg(app);
+    const shopId = await connectShop(token);
+    fake.orders = [mapPromOrder(promOrder({ id: 8301, date_created: new Date().toISOString() })), mapPromOrder(promOrder({ id: 8302, status: 'canceled', date_created: new Date().toISOString() }))];
+    await runner.run(shopId, 'ORDERS', { manual: true });
+    const { organizationId } = await prisma.shop.findUniqueOrThrow({ where: { id: shopId } });
+    const rz = await prisma.shop.create({ data: { organizationId, marketplace: 'ROZETKA', name: 'R', credentialsEncrypted: 'x' } });
+    await prisma.order.create({ data: { organizationId, shopId: rz.id, externalId: 'r1', number: 'r1', externalStatus: '6', status: 'COMPLETED', customerName: 'R', subtotal: 5000, total: 5000, placedAt: new Date() } });
+    const { body } = await api().get('/api/dashboard?days=7').set(auth(token)).expect(200);
+    const today = body.daily.at(-1);
+    expect(today).toMatchObject({ orders: 2, revenue: 40100 });
+    expect(today.parts).toHaveLength(2);
+    expect(today.parts).toEqual(expect.arrayContaining([{ marketplace: 'PROM', orders: 1, revenue: 35100 }, { marketplace: 'ROZETKA', orders: 1, revenue: 5000 }]));
+
+    expect((await api().get('/api/auth/me').set(auth(token)).expect(200)).body.splitChart).toBe(true);
+    await api().patch('/api/auth/me').set(auth(token)).send({ splitChart: 'no' }).expect(400);
+    await api().patch('/api/auth/me').set(auth(token)).send({ splitChart: false }).expect(200);
+    expect((await api().get('/api/auth/me').set(auth(token)).expect(200)).body.splitChart).toBe(false);
+  });
+
   it('counts a calendar month by Kyiv days', async () => {
     const { token } = await registerOrg(app);
     const shopId = await connectShop(token);
@@ -295,7 +344,7 @@ describe('Dashboard', () => {
     expect(nov.daily.filter((d: { orders: number }) => d.orders).map((d: { day: string }) => d.day)).toEqual(['2026-11-01', '2026-11-30']);
     expect(nov.daily.reduce((s: number, d: { revenue: number }) => s + d.revenue, 0)).toBe(nov.revenue);
     expect((await month('2026-10')).orders).toBe(1);
-    expect(await month('2026-02')).toMatchObject({ to: '2026-02-28', orders: 0, completeFrom: expect.any(String) });
+    expect(await month('2026-02')).toMatchObject({ to: '2026-02-28', orders: 0, completeFrom: null });
     await api().get('/api/dashboard?month=2026-13').set(auth(token)).expect(400);
   });
 });

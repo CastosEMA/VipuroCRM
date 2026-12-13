@@ -14,6 +14,8 @@ export interface Me {
   user: { id: string; email: string; name: string };
   organization: { id: string; name: string; slug: string; plan: string } | null;
   role: Role | null;
+  /** Bars on the overview are divided by marketplace. */
+  splitChart: boolean;
   organizations: { id: string; name: string; slug: string; plan: string; role: Role }[];
   isPlatformAdmin: boolean;
   /** The platform admin signed in as this user. */

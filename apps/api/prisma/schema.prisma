@@ -91,6 +91,8 @@ model Membership {
   userId         String       @db.Uuid
   organizationId String       @db.Uuid
   role           Role
+  /// On the overview this person sees bars divided by marketplace.
+  splitChart     Boolean      @default(true)
   createdAt      DateTime     @default(now())
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
