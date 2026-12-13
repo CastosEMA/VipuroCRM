@@ -69,13 +69,15 @@ export class OrdersService {
           placedAt: true,
           assigneeId: true,
           shop: { select: { id: true, name: true, marketplace: true } },
+          // Enough to see what was bought without opening the order.
+          items: { select: { id: true, name: true, imageUrl: true, quantity: true, product: { select: { imageUrl: true } } }, orderBy: { id: 'asc' }, take: 3 },
           _count: { select: { items: true } },
         },
       }),
       this.prisma.order.count({ where }),
     ]);
     const history = await buyerOrders(this.prisma, organizationId, items.map((o) => o.customerId));
-    const rows = items.map(({ customerId, ...o }) => ({ ...o, buyer: customerId ? assessBuyer(history.get(customerId) ?? [], o.id) : null }));
+    const rows = items.map(({ customerId, items, ...o }) => ({ ...o, items: items.map(({ product, ...i }) => ({ ...i, imageUrl: i.imageUrl ?? product?.imageUrl ?? null })), buyer: customerId ? assessBuyer(history.get(customerId) ?? [], o.id) : null }));
     return { items: rows, total, page: q.page, pageSize: q.pageSize };
   }
 

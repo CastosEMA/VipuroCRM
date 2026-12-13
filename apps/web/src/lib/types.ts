@@ -83,6 +83,8 @@ export interface OrderRow {
   buyer: BuyerHistory | null;
   placedAt: string;
   shop: ShopRef;
+  /** The first few lines; `_count` has the full number. */
+  items: { id: string; name: string; imageUrl: string | null; quantity: number }[];
   _count: { items: number };
 }
 
@@ -94,7 +96,7 @@ export interface OrderEvent {
   createdAt: string;
 }
 
-export interface OrderDetail extends Omit<OrderRow, '_count'> {
+export interface OrderDetail extends Omit<OrderRow, '_count' | 'items'> {
   subtotal: number;
   deliveryCost: number;
   commission: number;

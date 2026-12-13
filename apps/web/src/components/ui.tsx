@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { Loader2, Lock, X } from 'lucide-react';
+import { Loader2, Lock, Package, X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { MARKETPLACE_LABEL, MARKETPLACE_TONE, STATUS_LABEL, STATUS_TONE } from '../lib/format';
 import type { Marketplace, OrderStatus } from '../lib/types';
@@ -114,6 +114,13 @@ interface Toast {
 }
 const ToastCtx = createContext<(text: string, tone?: Toast['tone']) => void>(() => {});
 export const useToast = () => useContext(ToastCtx);
+
+/** Product picture; a box icon when there is none or it fails to load. */
+export function Thumb({ src, className = 'size-10' }: { src: string | null; className?: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (src && failed !== src) return <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} className={clsx(className, 'shrink-0 rounded-md bg-slate-100 object-cover')} />;
+  return <div className={clsx(className, 'flex shrink-0 items-center justify-center rounded-md bg-slate-100')}><Package className="size-4 text-slate-400" /></div>;
+}
 
 /** Shown where a change would go to a marketplace but the owner keeps the shop read-only. */
 export function LockedNote({ children }: { children: ReactNode }) {

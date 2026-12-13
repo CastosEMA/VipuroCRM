@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Package, Truck } from 'lucide-react';
+import { ArrowLeft, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { BuyerHistory, BuyerTag, canStillAct } from '../components/BuyerHistory';
 import { Messengers } from '../components/Messengers';
-import { ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, StatusBadge, useToast } from '../components/ui';
+import { ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, StatusBadge, Thumb, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { PAYMENT_LABEL, STATUS_ACTION, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone } from '../lib/format';
 import type { MarketplaceInfo, OrderDetail, OrderEvent, OrderStatus } from '../lib/types';
@@ -103,7 +103,7 @@ export function OrderPage() {
                 {o.items.map((i) => (
                   <tr key={i.id} className="border-b border-slate-100 last:border-0">
                     <td className="td w-14">
-                      {i.imageUrl ? <img src={i.imageUrl} alt="" className="size-10 rounded-md object-cover" /> : <div className="flex size-10 items-center justify-center rounded-md bg-slate-100"><Package className="size-4 text-slate-400" /></div>}
+                      <Thumb src={i.imageUrl} />
                     </td>
                     <td className="td lead">
                       <div className="font-medium">{i.name}</div>

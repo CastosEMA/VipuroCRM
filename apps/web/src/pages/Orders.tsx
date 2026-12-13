@@ -4,7 +4,7 @@ import { Search, ShoppingBag } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { BuyerTag } from '../components/BuyerHistory';
-import { Empty, Loading, MarketplaceBadge, PageHeader, Pagination, StatusBadge } from '../components/ui';
+import { Empty, Loading, MarketplaceBadge, PageHeader, Pagination, StatusBadge, Thumb } from '../components/ui';
 import { api } from '../lib/api';
 import { PAYMENT_LABEL, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone } from '../lib/format';
 import type { OrderRow, OrderStatus, Page, Shop } from '../lib/types';
@@ -78,10 +78,9 @@ export function OrdersPage() {
               <thead className="bg-slate-50/60">
                 <tr>
                   <th className="th">Замовлення</th>
-                  <th className="th">Магазин</th>
+                  <th className="th">Товари</th>
                   <th className="th">Покупець</th>
                   <th className="th">Статус</th>
-                  <th className="th">Оплата</th>
                   <th className="th text-right">Сума</th>
                 </tr>
               </thead>
@@ -91,18 +90,32 @@ export function OrdersPage() {
                     <td className="td grow">
                       <div className="font-medium">{o.number}</div>
                       <div className="text-xs text-slate-500">{fmtDate(o.placedAt)}</div>
+                      <div className="mt-1"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /></div>
                     </td>
-                    <td className="td max-md:order-5"><MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} /></td>
-                    <td className="td full max-md:order-3">
+                    <td className="td full max-md:order-3 md:min-w-64">
+                      <div className="space-y-1.5">
+                        {o.items.map((i) => (
+                          <div key={i.id} className="flex items-center gap-2.5">
+                            <Thumb src={i.imageUrl} className="size-12" />
+                            <div className="min-w-0">
+                              <div className="line-clamp-2 text-sm leading-snug">{i.name}</div>
+                              {i.quantity > 1 && <div className="text-xs font-semibold">{i.quantity} шт</div>}
+                            </div>
+                          </div>
+                        ))}
+                        {o._count.items > o.items.length && <div className="text-xs text-slate-500">і ще {o._count.items - o.items.length}</div>}
+                      </div>
+                    </td>
+                    <td className="td full max-md:order-4">
                       <div>{o.customerName}</div>
                       <div className="text-xs text-slate-500">{fmtPhone(o.customerPhone)}</div>
                       <BuyerTag order={o} />
                     </td>
-                    <td className="td max-md:order-4">
+                    <td className="td max-md:order-5">
                       <StatusBadge status={o.status} />
+                      <div className="mt-0.5 text-xs text-slate-600">{PAYMENT_LABEL[o.paymentStatus]}</div>
                       {o.trackingNumber && <div className="mt-0.5 text-xs text-slate-500">ТТН {o.trackingNumber}</div>}
                     </td>
-                    <td className="td text-xs text-slate-600 max-md:order-6">{PAYMENT_LABEL[o.paymentStatus]}</td>
                     <td className="td end text-right max-md:order-2">
                       <div className="font-medium tabular">{fmtMoney(o.total)}</div>
                       <div className="text-xs text-slate-500">{o._count.items} поз.</div>

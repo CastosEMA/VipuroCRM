@@ -47,6 +47,8 @@ describe('Buyer history', () => {
     expect(detail.body.buyer).toMatchObject({ notCollected: 3, risky: true });
     expect((await api().get(`/api/customers/${detail.body.customer.id}`).set(a.h).expect(200)).body.buyer).toMatchObject({ notCollected: 3 });
 
+    expect(order.items).toEqual([expect.objectContaining({ name: 'Чохол', quantity: 2, imageUrl: null })]);
+
     // The same phone number at another seller: nothing leaks.
     await b.add(10);
     expect((await row(b)).buyer).toBeNull();

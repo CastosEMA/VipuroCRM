@@ -129,6 +129,8 @@ const people = [
   ['Ткаченко', 'Ірина', '0632223344'],
 ] as const;
 const statuses = ['pending', 'pending', 'received', 'received', 'paid', 'delivered', 'delivered', 'delivered', 'canceled'];
+/** A plain coloured square instead of a product photo. */
+const picture = (n: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="hsl(${n * 50} 60% 70%)"/></svg>`)}`;
 const ingest = app.get(OrderIngestService);
 let id = 31_000_000;
 for (let d = 29; d >= 0; d--) {
@@ -139,7 +141,7 @@ for (let d = 29; d >= 0; d--) {
     const [last, first, phone] = people[id % people.length]!;
     const lines = [catalog[id % catalog.length]!, ...(id % 3 === 0 ? [catalog[(id + 2) % catalog.length]!] : [])];
     const products = lines.map((p, i) => ({
-      id: 900 + catalog.indexOf(p), external_id: p.sku, image: null, quantity: 1 + ((id + i) % 2), price: (p.price / 100).toFixed(2),
+      id: 900 + catalog.indexOf(p), external_id: p.sku, image: picture(catalog.indexOf(p)), quantity: 1 + ((id + i) % 2), price: (p.price / 100).toFixed(2),
       url: null, name: p.name, total_price: ((p.price * (1 + ((id + i) % 2))) / 100).toFixed(2), measure_unit: 'шт.', sku: p.sku,
     }));
     const total = products.reduce((s, p) => s + Number(p.total_price), 0);
