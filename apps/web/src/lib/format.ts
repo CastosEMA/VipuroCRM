@@ -73,6 +73,12 @@ export const PAYMENT_LABEL: Record<PaymentStatus, string> = { UNPAID: 'Не оп
 
 export const MARKETPLACE_LABEL: Record<Marketplace, string> = { PROM: 'Prom.ua', ROZETKA: 'Rozetka', OLX: 'OLX' };
 
+/** A shop's name for plain text, where no logo tells the marketplace. */
+export function shopLabel(s: { name: string; marketplace: Marketplace }) {
+  const mp = MARKETPLACE_LABEL[s.marketplace].replace('.ua', '');
+  return s.name.toLowerCase().includes(mp.toLowerCase()) ? s.name : `${mp}: ${s.name}`;
+}
+
 export const ROLE_LABEL: Record<Role, string> = { OWNER: 'Власник', ADMIN: 'Адміністратор', MANAGER: 'Менеджер', OPERATOR: 'Оператор' };
 const RANK: Record<Role, number> = { OWNER: 4, ADMIN: 3, MANAGER: 2, OPERATOR: 1 };
 export const hasRole = (actual: Role | null | undefined, required: Role) => Boolean(actual) && RANK[actual!] >= RANK[required];

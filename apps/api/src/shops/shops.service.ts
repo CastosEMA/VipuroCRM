@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { type AuthContext, hasRole } from '../auth/auth.types.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -57,6 +57,7 @@ export class ShopsService {
   }
 
   async create(auth: AuthContext, input: { marketplace: Marketplace; name: string; credentials: unknown; skipConnectionTest?: boolean }) {
+    await this.ensureNameFree(auth.organizationId, input.marketplace, input.name);
     const adapter = this.registry.get(input.marketplace);
     const creds = this.parseCreds(adapter.credentialsSchema, input.credentials);
     const info = input.skipConnectionTest ? {} : await this.testOrThrow(() => adapter.testConnection(creds));
@@ -81,7 +82,10 @@ export class ShopsService {
     const current = await this.prisma.shop.findFirst({ where: { id, organizationId: auth.organizationId } });
     if (!current) throw new NotFoundException('Shop not found');
     const data: Record<string, unknown> = {};
-    if (input.name !== undefined) data.name = input.name;
+    if (input.name !== undefined) {
+      await this.ensureNameFree(auth.organizationId, current.marketplace, input.name, id);
+      data.name = input.name;
+    }
     if (input.syncEnabled !== undefined) data.syncEnabled = input.syncEnabled;
     if (input.presetId) await this.pricing.ensurePreset(auth.organizationId, input.presetId);
     if (input.presetId !== undefined) data.presetId = input.presetId;
@@ -114,6 +118,11 @@ export class ShopsService {
     });
     await this.scheduler.ensure(shop);
     return shop;
+  }
+
+  private async ensureNameFree(organizationId: string, marketplace: Marketplace, name: string, exceptId?: string) {
+    const taken = await this.prisma.shop.findFirst({ where: { organizationId, marketplace, name, id: { not: exceptId } }, select: { id: true } });
+    if (taken) throw new ConflictException(`Магазин з назвою «${name}» на цьому майданчику вже є. Виберіть іншу назву.`);
   }
 
   async remove(auth: AuthContext, id: string) {

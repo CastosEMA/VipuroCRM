@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { BuyerTag } from '../components/BuyerHistory';
 import { Empty, Loading, MarketplaceBadge, PageHeader, Pagination, StatusBadge, Thumb } from '../components/ui';
 import { api } from '../lib/api';
-import { PAYMENT_LABEL, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone } from '../lib/format';
+import { PAYMENT_LABEL, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone, shopLabel } from '../lib/format';
 import type { OrderRow, OrderStatus, Page, Shop } from '../lib/types';
 
 const STATUSES: OrderStatus[] = ['NEW', 'CONFIRMED', 'PAID', 'SHIPPED', 'DELIVERED', 'COMPLETED', 'CANCELED', 'RETURNED'];
@@ -53,7 +53,7 @@ export function OrdersPage() {
           </div>
           <select className="input sm:w-52" value={shopId} onChange={(e) => update({ shopId: e.target.value || null })} aria-label="Магазин">
             <option value="">Усі магазини</option>
-            {shops.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {shops.data?.map((s) => <option key={s.id} value={s.id}>{shopLabel(s)}</option>)}
           </select>
           <div className="flex gap-1 max-md:-mx-3 max-md:w-[calc(100%+1.5rem)] max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:px-3 md:flex-wrap">
             {STATUSES.map((s) => (

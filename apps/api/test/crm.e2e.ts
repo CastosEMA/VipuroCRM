@@ -89,6 +89,27 @@ describe('Tenant isolation', () => {
   });
 });
 
+describe('Shop name', () => {
+  it('can be changed by the seller; the same name may be used on another marketplace only', async () => {
+    const owner = await registerOrg(app);
+    const h = auth(owner.token);
+    const [first, second] = [await connectShop(owner.token, 'Перший'), await connectShop(owner.token, 'Другий')];
+    const before = await prisma.shop.findUniqueOrThrow({ where: { id: first } });
+    const rename = (id: string, name: string) => api().patch(`/api/shops/${id}`).set(h).send({ name });
+    await rename(first, '  MyLook ').expect(200).expect((r) => expect(r.body.name).toBe('MyLook'));
+    const after = await prisma.shop.findUniqueOrThrow({ where: { id: first } });
+    expect({ ...after, updatedAt: null }).toEqual({ ...before, name: 'MyLook', updatedAt: null });
+    await rename(first, 'MyLook').expect(200);
+    await rename(first, '   ').expect(400);
+    await rename(second, 'MyLook').expect(409).expect((r) => expect(r.body.message).toContain('вже є'));
+    await prisma.shop.update({ where: { id: second }, data: { marketplace: 'ROZETKA' } });
+    await rename(second, 'MyLook').expect(200);
+
+    const stranger = await registerOrg(app);
+    await api().patch(`/api/shops/${first}`).set(auth(stranger.token)).send({ name: 'Чужий' }).expect(404);
+  });
+});
+
 describe('Roles', () => {
   it('operator can work orders but cannot manage shops or members', async () => {
     const owner = await registerOrg(app);

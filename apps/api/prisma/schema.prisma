@@ -202,7 +202,7 @@ model Shop {
   syncRuns      SyncRun[]
   preset        PricePreset?   @relation(fields: [presetId], references: [id], onDelete: SetNull)
 
-  @@unique([organizationId, name])
+  @@unique([organizationId, marketplace, name])
   @@index([organizationId, marketplace])
 }
 

@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { RevenueChart } from '../components/RevenueChart';
 import { Empty, Loading, MarketplaceBadge, PageHeader, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
-import { fmtMoney } from '../lib/format';
+import { fmtMoney, shopLabel } from '../lib/format';
 import type { Marketplace, OrderStatus } from '../lib/types';
 
 interface Summary {
@@ -52,7 +52,7 @@ export function DashboardPage() {
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div>
                 <b>Проблеми з синхронізацією:</b>{' '}
-                {data.shopsWithErrors.map((s) => s.name).join(', ')}.{' '}
+                {data.shopsWithErrors.map(shopLabel).join(', ')}.{' '}
                 <Link to="/shops" className="font-medium underline">Перевірити магазини</Link>
               </div>
             </div>

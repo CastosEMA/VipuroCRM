@@ -7,7 +7,7 @@ import { Badge, Empty, ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, 
 import { Hint } from '../components/Hint';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { MARKETPLACE_LABEL, OFFER_WARNING, fmtMoney, fmtPercent, hasRole, parseMoney } from '../lib/format';
+import { OFFER_WARNING, fmtMoney, fmtPercent, hasRole, parseMoney, shopLabel } from '../lib/format';
 import type { ApplyResult, Offer, PricePreset, Shop } from '../lib/types';
 
 const PAGE = 100;
@@ -49,7 +49,7 @@ function Plan() {
 
   const isChanged = (o: Offer) => o.priceChanged || o.quantityChanged;
   const canPick = (o: Offer) => isChanged(o) && !o.shop.writeLocked;
-  const locked = [...new Set((plan.data ?? []).filter((o) => o.shop.writeLocked).map((o) => o.shop.name))];
+  const locked = [...new Set((plan.data ?? []).filter((o) => o.shop.writeLocked).map((o) => shopLabel(o.shop)))];
   const rows = useMemo(() => (plan.data ?? []).filter((o) => !onlyChanged || isChanged(o)), [plan.data, onlyChanged]);
   const selected = rows.filter((o) => picked.has(o.listingId) && canPick(o));
   // Selling at a loss, a huge jump or vanishing from sale is picked one by one, never by "select all".
@@ -88,7 +88,7 @@ function Plan() {
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3">
         <select className="input sm:w-56" value={shopId} onChange={(e) => { setShopId(e.target.value); setLimit(PAGE); }} aria-label="Магазин">
           <option value="">Усі магазини</option>
-          {shops.data?.map((s) => <option key={s.id} value={s.id}>{s.name} ({MARKETPLACE_LABEL[s.marketplace]})</option>)}
+          {shops.data?.map((s) => <option key={s.id} value={s.id}>{shopLabel(s)}</option>)}
         </select>
         <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} /> Тільки з відмінностями</label>
         <div className="flex-1" />

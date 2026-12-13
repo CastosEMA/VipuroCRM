@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { CheckCircle2, KeyRound, Lock, LockOpen, Pause, Play, Plus, RefreshCw, Store, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, KeyRound, Lock, LockOpen, Pause, Pencil, Play, Plus, RefreshCw, Store, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { HelpButton, Hint } from '../components/Hint';
 import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceLogo, Modal, PageHeader, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { MARKETPLACE_LABEL, fmtRelative, hasRole } from '../lib/format';
+import { MARKETPLACE_LABEL, fmtRelative, hasRole, shopLabel } from '../lib/format';
 import type { Marketplace, MarketplaceInfo, Offer, PricePreset, Shop, SyncRun } from '../lib/types';
 
 const KIND_LABEL: Record<SyncRun['kind'], string> = { ORDERS: 'Замовлення', CONVERSATIONS: 'Чати', LISTINGS: 'Товари' };
@@ -50,6 +50,7 @@ export function ShopsPage() {
 function shopHelp(shop: Shop) {
   const mp = MARKETPLACE_LABEL[shop.marketplace];
   return {
+    rename: `Змінити назву, під якою ви бачите цей магазин у CRM. На ${mp} назва залишиться як була.`,
     sync: `Забрати з ${mp} нові замовлення, чати й товари прямо зараз.${shop.syncEnabled ? ' CRM робить це й сама: чати щохвилини, замовлення раз на 2 хвилини, товари щогодини.' : ''}${shop.autoPushStock ? ' Після цього передасть туди залишки.' : ` На ${mp} нічого не змінює.`}`,
     test: `Перевірити, чи пускає ${mp} цю CRM. Нічого не завантажує й не змінює.`,
     token: `Токен – це ключ, з яким CRM заходить у ваш магазин на ${mp}. Натисніть, щоб замінити його, якщо старий перестав діяти.`,
@@ -69,6 +70,7 @@ function ShopCard({ shop }: { shop: Shop }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { role } = useAuth();
+  const [renameOpen, setRenameOpen] = useState(false);
   const [tokenOpen, setTokenOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: ['shops'] });
@@ -97,7 +99,10 @@ function ShopCard({ shop }: { shop: Shop }) {
         <div className="flex min-w-0 items-center gap-3">
           <MarketplaceLogo marketplace={shop.marketplace} className="size-9" />
           <div className="min-w-0">
-            <div className="font-semibold">{shop.name}</div>
+            <div className="flex items-center gap-1 font-semibold">
+              <span className="min-w-0 break-words">{shop.name}</span>
+              {isAdmin && <Hint text={help.rename}><button className="btn-ghost shrink-0 p-1.5 text-slate-400" onClick={() => setRenameOpen(true)} aria-label="Змінити назву"><Pencil className="size-3.5" /></button></Hint>}
+            </div>
             <div className="mt-0.5 text-xs text-slate-500">
               {shop._count?.orders ?? 0} замовлень · {shop._count?.conversations ?? 0} чатів · {shop._count?.listings ?? 0} товарів
             </div>
@@ -140,6 +145,7 @@ function ShopCard({ shop }: { shop: Shop }) {
           <HelpButton
             title="Що роблять ці кнопки"
             items={[
+              ...(isAdmin ? [{ name: 'Олівець', text: help.rename }] : []),
               { name: 'Синхронізувати', text: help.sync },
               ...(isAdmin ? [{ name: 'Перевірити', text: help.test }, { name: 'Токен', text: help.token }, { name: shop.syncEnabled ? 'Пауза' : 'Увімкнути', text: help.toggle }] : []),
               ...(isOwner || (isAdmin && !shop.writeLocked) ? [{ name: shop.writeLocked ? 'Відкрити' : 'Закрити', text: help.lock }] : []),
@@ -150,6 +156,7 @@ function ShopCard({ shop }: { shop: Shop }) {
         )}
         {isOwner && <Hint text={help.remove} className="ml-auto"><button className="btn-ghost text-red-600" onClick={() => setDeleteOpen(true)} aria-label="Видалити"><Trash2 className="size-4" /></button></Hint>}
       </div>
+      {renameOpen && <RenameDialog shop={shop} onClose={() => setRenameOpen(false)} />}
       <TokenDialog shop={shop} open={tokenOpen} onClose={() => setTokenOpen(false)} />
       <DeleteDialog shop={shop} open={deleteOpen} onClose={() => setDeleteOpen(false)} />
     </div>
@@ -178,7 +185,7 @@ function ShopLock({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
       {shop.writeLocked
         ? hasRole(role, 'OWNER') && <Hint text={shopHelp(shop).lock}><button className="btn-secondary" onClick={() => setAsking(true)}>Відкрити</button></Hint>
         : hasRole(role, 'ADMIN') && <Hint text={shopHelp(shop).lock}><button className="btn-secondary" disabled={save.isPending} onClick={() => save.mutate(true)}>Закрити</button></Hint>}
-      <Modal open={asking} onClose={close} title={`Відкрити «${shop.name}» для змін?`} footer={<><button className="btn-secondary" onClick={close}>Скасувати</button><button className="btn-danger" disabled={!sure || save.isPending} onClick={() => save.mutate(false)}>Відкрити</button></>}>
+      <Modal open={asking} onClose={close} title={`Відкрити «${shopLabel(shop)}» для змін?`} footer={<><button className="btn-secondary" onClick={close}>Скасувати</button><button className="btn-danger" disabled={!sure || save.isPending} onClick={() => save.mutate(false)}>Відкрити</button></>}>
         <div className="space-y-3 text-sm text-slate-600">
           <p>Дії працівників у CRM почнуть одразу змінювати справжній магазин: ціни, залишки, статуси замовлень і ТТН. Покупці це побачать.</p>
           <p>Саме відкриття нічого не відправляє. Закрити магазин знову можна будь-коли.</p>
@@ -242,7 +249,7 @@ function ConnectShop({ open, onClose }: { open: boolean; onClose: () => void }) 
   });
   const selected = marketplaces.data?.find((x) => x.marketplace === marketplace);
   return (
-    <Modal open={open} onClose={onClose} title="Підключити магазин" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={!selected?.available || !name || token.length < 20 || m.isPending} onClick={() => m.mutate()}>{m.isPending ? 'Перевіряємо токен…' : 'Підключити'}</button></>}>
+    <Modal open={open} onClose={onClose} title="Підключити магазин" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={!selected?.available || !name.trim() || token.length < 20 || m.isPending} onClick={() => m.mutate()}>{m.isPending ? 'Перевіряємо токен…' : 'Підключити'}</button></>}>
       <div className="space-y-4">
         <div className="grid grid-cols-3 gap-2">
           {marketplaces.data?.map((mp) => (
@@ -258,8 +265,8 @@ function ConnectShop({ open, onClose }: { open: boolean; onClose: () => void }) 
             </button>
           ))}
         </div>
-        <Field label="Назва магазину в CRM" hint="Щоб розрізняти кілька магазинів на одному маркетплейсі">
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Напр. «Prom: аксесуари»" />
+        <Field label="Назва магазину в CRM" hint="Як вам зручно. Змінити можна будь-коли, покупці її не бачать">
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Напр. «Аксесуари»" />
         </Field>
         <Field label={`API-токен ${MARKETPLACE_LABEL[marketplace]}`} hint={TOKEN_HINT[marketplace]}>
           <input className="input font-mono" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
@@ -279,10 +286,33 @@ function TokenDialog({ shop, open, onClose }: { shop: Shop; open: boolean; onClo
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['shops'] }); toast('Токен оновлено'); setToken(''); onClose(); },
   });
   return (
-    <Modal open={open} onClose={onClose} title={`Новий токен: ${shop.name}`} footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={token.length < 20 || m.isPending} onClick={() => m.mutate()}>Зберегти</button></>}>
+    <Modal open={open} onClose={onClose} title={`Новий токен: ${shopLabel(shop)}`} footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={token.length < 20 || m.isPending} onClick={() => m.mutate()}>Зберегти</button></>}>
       <Field label="API-токен" hint="Поточний токен ніколи не показується. Новий буде перевірено перед збереженням.">
         <input className="input font-mono" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
       </Field>
+      <div className="mt-3"><ErrorNote error={m.error} /></div>
+    </Modal>
+  );
+}
+
+function RenameDialog({ shop, onClose }: { shop: Shop; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState(shop.name);
+  const next = name.trim();
+  const m = useMutation({
+    mutationFn: () => api(`/shops/${shop.id}`, { method: 'PATCH', body: { name: next } }),
+    // The name is shown with orders, chats, listings and so on.
+    onSuccess: () => { void qc.invalidateQueries(); toast('Назву змінено'); onClose(); },
+  });
+  const ready = Boolean(next) && next !== shop.name && !m.isPending;
+  return (
+    <Modal open onClose={onClose} title="Назва магазину" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-primary" disabled={!ready} onClick={() => m.mutate()}>Зберегти</button></>}>
+      <form onSubmit={(e) => { e.preventDefault(); if (ready) m.mutate(); }}>
+        <Field label="Як називати цей магазин у CRM" hint={`Назву побачите ви й ваша команда: у замовленнях, чатах, товарах і сповіщеннях. На ${MARKETPLACE_LABEL[shop.marketplace]} нічого не зміниться.`}>
+          <input className="input" value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} />
+        </Field>
+      </form>
       <div className="mt-3"><ErrorNote error={m.error} /></div>
     </Modal>
   );
@@ -293,7 +323,7 @@ function DeleteDialog({ shop, open, onClose }: { shop: Shop; open: boolean; onCl
   const [confirm, setConfirm] = useState('');
   const m = useMutation({ mutationFn: () => api(`/shops/${shop.id}`, { method: 'DELETE' }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['shops'] }); onClose(); } });
   return (
-    <Modal open={open} onClose={onClose} title="Видалити магазин" footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-danger" disabled={confirm !== shop.name || m.isPending} onClick={() => m.mutate()}>Видалити назавжди</button></>}>
+    <Modal open={open} onClose={onClose} title={`Видалити «${shopLabel(shop)}»?`} footer={<><button className="btn-secondary" onClick={onClose}>Скасувати</button><button className="btn-danger" disabled={confirm !== shop.name || m.isPending} onClick={() => m.mutate()}>Видалити назавжди</button></>}>
       <p className="mb-3 text-sm text-slate-600">
         Буде видалено магазин і <b>усі його замовлення ({shop._count?.orders ?? 0}), чати та товари</b> з CRM. Відновити не можна. У самому маркетплейсі нічого не зміниться.
       </p>
