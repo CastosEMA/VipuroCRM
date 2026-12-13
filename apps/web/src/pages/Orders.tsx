@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { Search, ShoppingBag } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { BuyerTag } from '../components/BuyerHistory';
 import { Empty, Loading, MarketplaceBadge, PageHeader, Pagination, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
 import { PAYMENT_LABEL, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone } from '../lib/format';
@@ -95,6 +96,7 @@ export function OrdersPage() {
                     <td className="td full max-md:order-3">
                       <div>{o.customerName}</div>
                       <div className="text-xs text-slate-500">{fmtPhone(o.customerPhone)}</div>
+                      <BuyerTag order={o} />
                     </td>
                     <td className="td max-md:order-4">
                       <StatusBadge status={o.status} />

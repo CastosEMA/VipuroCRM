@@ -4,6 +4,8 @@ import { AuditService } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { normalizePhone } from '../common/phone.js';
 import { toSkipTake } from '../common/pagination.js';
+import { assessBuyer } from '../customers/buyer-history.rules.js';
+import { buyerOrders } from '../customers/buyer-history.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { OrderStatus } from '../generated/prisma/enums.js';
@@ -61,6 +63,8 @@ export class OrdersService {
           currency: true,
           customerName: true,
           customerPhone: true,
+          customerId: true,
+          outcome: true,
           trackingNumber: true,
           placedAt: true,
           assigneeId: true,
@@ -70,7 +74,9 @@ export class OrdersService {
       }),
       this.prisma.order.count({ where }),
     ]);
-    return { items, total, page: q.page, pageSize: q.pageSize };
+    const history = await buyerOrders(this.prisma, organizationId, items.map((o) => o.customerId));
+    const rows = items.map(({ customerId, ...o }) => ({ ...o, buyer: customerId ? assessBuyer(history.get(customerId) ?? [], o.id) : null }));
+    return { items: rows, total, page: q.page, pageSize: q.pageSize };
   }
 
   async get(organizationId: string, id: string) {
@@ -87,7 +93,8 @@ export class OrdersService {
     if (!order) throw new NotFoundException('Order not found');
     const userIds = [...new Set([...order.events.map((e) => e.userId), order.assigneeId].filter((v): v is string => Boolean(v)))];
     const users = userIds.length ? await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [];
-    return { ...order, profit: await this.profit(order), allowedTransitions: ORDER_TRANSITIONS[order.status], users };
+    const history = order.customerId ? (await buyerOrders(this.prisma, organizationId, [order.customerId])).get(order.customerId) : undefined;
+    return { ...order, buyer: assessBuyer(history ?? [], order.id), profit: await this.profit(order), allowedTransitions: ORDER_TRANSITIONS[order.status], users };
   }
 
   /**

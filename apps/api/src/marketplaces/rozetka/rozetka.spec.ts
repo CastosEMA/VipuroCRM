@@ -69,6 +69,13 @@ describe('Rozetka mapper', () => {
     expect(o.placedAt.toISOString()).toBe('2026-12-01T08:15:00.000Z');
   });
 
+  it('tells how the order ended for the buyer and takes the Rozetka rating', () => {
+    const outcome = (status: number) => mapRozetkaOrder(rozetkaOrder({ status })).outcome;
+    expect([6, 12, 45].map(outcome)).toEqual(['RECEIVED', 'NOT_COLLECTED', 'BUYER_CANCELED']);
+    expect([1, 18, 42, 44, 49].map(outcome)).toEqual([null, null, null, null, null]); // new, unreachable, out of stock, "fake", re-order
+    expect([3, null, 7].map((user_rating) => mapRozetkaOrder(rozetkaOrder({ user_rating })).buyerRating)).toEqual([3, null, null]);
+  });
+
   it('drops returned lines but never empties the order', () => {
     const [line] = rozetkaOrder().purchases!;
     expect(mapRozetkaOrder(rozetkaOrder({ purchases: [line!, { ...line!, id: 2, item_id: 5, status: 2 }] })).items).toHaveLength(1);

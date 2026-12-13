@@ -2,11 +2,12 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { BuyerHistory } from '../components/BuyerHistory';
 import { Messengers } from '../components/Messengers';
 import { Empty, ErrorNote, Loading, MarketplaceBadge, PageHeader, Pagination, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
 import { fmtDate, fmtMoney, fmtPhone, fmtRelative } from '../lib/format';
-import type { Customer, Marketplace, OrderStatus, Page } from '../lib/types';
+import type { BuyerHistory as History, Customer, Marketplace, OrderStatus, Page } from '../lib/types';
 
 export function CustomersPage() {
   const navigate = useNavigate();
@@ -53,6 +54,7 @@ export function CustomersPage() {
 }
 
 interface CustomerDetail extends Customer {
+  buyer: History | null;
   completedOrders: number;
   orders: { id: string; number: string; status: OrderStatus; total: number; placedAt: string; shop: { name: string; marketplace: Marketplace } }[];
   conversations: { id: string; title: string; lastMessageAt: string | null; lastMessageText: string | null; shop: { name: string; marketplace: Marketplace } }[];
@@ -68,6 +70,7 @@ export function CustomerPage() {
     <>
       <Link to="/customers" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800"><ArrowLeft className="size-4" /> Клієнти</Link>
       <PageHeader title={d.name} subtitle={`${fmtPhone(d.phone)}${d.email ? ` · ${d.email}` : ''} · клієнт з ${new Date(d.createdAt).toLocaleDateString('uk-UA')}`} actions={<Messengers phone={d.phone} />} />
+      <div className="mb-5 empty:hidden"><BuyerHistory buyer={d.buyer} /></div>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 max-sm:[&>*:first-child]:col-span-2">
         <div className="card p-4"><div className="text-xs text-slate-500">Сума покупок</div><div className="mt-1 text-2xl font-semibold tabular">{fmtMoney(d.lifetimeValue, true)}</div></div>
         <div className="card p-4"><div className="text-xs text-slate-500">Замовлень (без скасованих)</div><div className="mt-1 text-2xl font-semibold tabular">{d.completedOrders}</div></div>

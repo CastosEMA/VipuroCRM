@@ -55,6 +55,9 @@ export class OrderIngestService {
         deliveryMethod: o.deliveryMethod,
         deliveryProvider: o.deliveryProvider,
         deliveryAddress: o.deliveryAddress,
+        // A refused parcel stays refused while it travels back under other statuses.
+        outcome: o.outcome ?? (existing?.outcome === 'NOT_COLLECTED' ? existing.outcome : null),
+        buyerRating: o.buyerRating ?? existing?.buyerRating ?? null,
         externalUpdatedAt: o.externalUpdatedAt,
         raw: o.raw as Prisma.InputJsonValue,
       };

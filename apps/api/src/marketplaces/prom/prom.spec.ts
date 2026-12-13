@@ -28,6 +28,19 @@ export const promOrder = (over: Partial<PromOrder> = {}): PromOrder => ({
 });
 
 describe('Prom mapper', () => {
+  it('tells how the order ended for the buyer', () => {
+    const delivery = (unified_status: string) => ({ ...promOrder().delivery_provider_data!, unified_status });
+    const outcome = (over: Partial<PromOrder>) => mapPromOrder(promOrder(over)).outcome;
+    expect(outcome({})).toBeNull();
+    expect(outcome({ status: 'delivered' })).toBe('RECEIVED');
+    expect(outcome({ status: 'received', delivery_provider_data: delivery('delivered_cash_cruise') })).toBe('RECEIVED');
+    expect(outcome({ status: 'received', delivery_provider_data: delivery('rejected') })).toBe('NOT_COLLECTED');
+    expect(outcome({ status: 'canceled', cancellation: { title: 'Товар не потрібен', initiator: 'user' } })).toBe('BUYER_CANCELED');
+    // Not the buyer's fault.
+    expect(outcome({ status: 'canceled', cancellation: { title: 'Замовлення-дублікат', initiator: 'company' } })).toBeNull();
+    expect(outcome({ status: 'canceled', cancellation: { title: 'Помилка при оплаті', initiator: 'user' } })).toBeNull();
+  });
+
   it('maps an order to the unified shape', () => {
     const o = mapPromOrder(promOrder());
     expect(o).toMatchObject({

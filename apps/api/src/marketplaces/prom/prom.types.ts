@@ -42,6 +42,7 @@ export interface PromOrder {
   payment_data: { type: string; status: 'paid' | 'unpaid' | 'refunded' | 'paid_out'; status_modified: string } | null;
   status: string;
   status_name?: string | null;
+  cancellation?: { title?: string | null; initiator?: string | null } | null;
   source?: string | null;
   cpa_commission?: { amount: string | null; is_refunded?: boolean } | null;
 }

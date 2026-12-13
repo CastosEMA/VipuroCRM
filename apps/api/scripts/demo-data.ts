@@ -148,7 +148,7 @@ for (let d = 29; d >= 0; d--) {
     const order: PromOrder = {
       id, date_created: placed.toISOString(), client_first_name: first, client_second_name: null, client_last_name: last, client_id: id % 50,
       client_notes: id % 5 === 0 ? 'Передзвоніть перед відправкою' : null, products, phone, email: null, price: total.toFixed(2),
-      delivery_option: { id: 1, name: 'Нова Пошта' }, delivery_provider_data: { provider: 'nova_poshta', type: 'W2W', sender_warehouse_id: null, recipient_warehouse_id: '12', declaration_number: status === 'delivered' ? `2045${id}` : '' },
+      delivery_option: { id: 1, name: 'Нова Пошта' }, delivery_provider_data: { provider: 'nova_poshta', type: 'W2W', sender_warehouse_id: null, recipient_warehouse_id: '12', declaration_number: status === 'delivered' ? `2045${id}` : '', unified_status: status === 'received' && id % people.length === 2 ? 'rejected' : null },
       delivery_address: 'Київ, Відділення №12', delivery_cost: 0, payment_option: { id: 1, name: id % 2 ? 'Пром-оплата' : 'Накладений платіж' },
       payment_data: { type: 'evopay', status: status === 'paid' || status === 'delivered' ? 'paid' : 'unpaid', status_modified: placed.toISOString() },
       status, cpa_commission: { amount: (total * 0.05).toFixed(2), is_refunded: false },
@@ -159,13 +159,14 @@ for (let d = 29; d >= 0; d--) {
 
 const kyiv = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Europe/Kyiv' });
 for (const [i, g] of onRozetka.slice(0, 3).entries()) {
-  const [last, first, phone] = people[i]!;
+  // The last one is new to this seller, but Rozetka knows they rarely collect.
+  const [last, first, phone] = i === 2 ? ['Гнатюк', 'Павло', '0680001122'] : people[i]!;
   const at = kyiv(new Date(Date.now() - (i + 1) * 3_600_000));
   const cost = (g.price * (i + 1)).toFixed(2);
   await ingest.ingest(
     { id: rozetka.id, organizationId: org.id },
     mapRozetkaOrder({
-      id: 890_000_001 + i, created: at, changed: at, amount: cost, cost, status: i === 0 ? 1 : 26, status_group: 1, user_phone: phone, user_title: { full_name: `${last} ${first}` },
+      id: 890_000_001 + i, created: at, changed: at, amount: cost, cost, status: i === 0 ? 1 : 26, status_group: 1, user_phone: phone, user_rating: i === 2 ? 3 : 1, user_title: { full_name: `${last} ${first}` },
       delivery: { delivery_service_name: 'Нова Пошта', city: { name_ua: 'Львів' }, place_number: '7', cost: '0' }, payment_type_name: 'Оплата під час отримання',
       purchases: [{ id: i + 1, item_id: g.id, item_name: g.name, price: g.price.toFixed(2), cost, quantity: i + 1, status: 1, item: { article: g.article } }],
     }),

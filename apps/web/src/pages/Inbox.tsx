@@ -3,14 +3,15 @@ import clsx from 'clsx';
 import { AlertCircle, ArrowLeft, MessagesSquare, Package, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { BuyerHistory } from '../components/BuyerHistory';
 import { Messengers } from '../components/Messengers';
 import { Empty, Loading, MarketplaceBadge, StatusBadge, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { fmtMoney, fmtPhone, fmtRelative } from '../lib/format';
-import type { Conversation, Message, OrderStatus, Page } from '../lib/types';
+import type { BuyerHistory as History, Conversation, Message, OrderStatus, Page } from '../lib/types';
 
 interface ConversationDetail extends Conversation {
-  customer: (Conversation['customer'] & { email: string | null; orders: { id: string; number: string; status: OrderStatus; total: number; placedAt: string }[] }) | null;
+  customer: (Conversation['customer'] & { email: string | null; buyer: History | null; orders: { id: string; number: string; status: OrderStatus; total: number; placedAt: string }[] }) | null;
 }
 
 export function InboxPage() {
@@ -155,6 +156,7 @@ function Thread({ id }: { id: string }) {
             <Link to={`/customers/${c.customer.id}`} className="font-medium text-brand-700 hover:underline">{c.customer.name}</Link>
             <div>{fmtPhone(c.customer.phone)}</div>
             <div className="py-1"><Messengers phone={c.customer.phone} /></div>
+            <BuyerHistory buyer={c.customer.buyer} />
             <div className="pt-3 text-xs font-medium tracking-wide text-slate-500 uppercase">Останні замовлення</div>
             {c.customer.orders.length === 0 && <div className="text-slate-500">Немає</div>}
             {c.customer.orders.map((o) => (

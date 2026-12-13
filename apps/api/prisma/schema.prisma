@@ -437,6 +437,15 @@ enum OrderStatus {
   RETURNED
 }
 
+/// How the order ended on the buyer's side. Nothing here when the seller was the reason.
+enum OrderOutcome {
+  RECEIVED
+  /// Shipped, and the buyer refused it or never came.
+  NOT_COLLECTED
+  /// Canceled by the buyer before shipping.
+  BUYER_CANCELED
+}
+
 enum PaymentStatus {
   UNPAID
   PAID
@@ -470,6 +479,9 @@ model Order {
   deliveryProvider  String?
   deliveryAddress   String?
   trackingNumber    String?
+  outcome           OrderOutcome?
+  /// Rozetka's estimate of the buyer over all its sellers: 1 usually collects, 2 sometimes, 3 rarely.
+  buyerRating       Int?          @db.SmallInt
   managerNote       String?
   assigneeId        String?       @db.Uuid
   /// False for orders that had left the warehouse before the shop was connected:

@@ -1,6 +1,6 @@
 import { kyivOffsetMinutes } from '../../common/kyiv-time.js';
 import { toMinor } from '../../common/money.js';
-import type { ListingStatus, OrderStatus, PaymentStatus } from '../../generated/prisma/enums.js';
+import type { ListingStatus, OrderOutcome, OrderStatus, PaymentStatus } from '../../generated/prisma/enums.js';
 import type { NormalizedConversation, NormalizedListing, NormalizedMessage, NormalizedOrder } from '../marketplace.types.js';
 import type { PromChatMessage, PromChatRoom, PromOrder, PromProduct } from './prom.types.js';
 
@@ -61,6 +61,14 @@ export const PROM_CANCEL_REASONS = [
 
 const PAYMENT: Record<string, PaymentStatus> = { paid: 'PAID', unpaid: 'UNPAID', refunded: 'REFUNDED', paid_out: 'PAID_OUT' };
 
+/** `unified_status` values are not documented; these are the ones seen on real orders. A failed payment is not the buyer's refusal. */
+function promOutcome(o: PromOrder): OrderOutcome | null {
+  const delivery = o.delivery_provider_data?.unified_status;
+  if (delivery === 'rejected') return 'NOT_COLLECTED';
+  if (o.cancellation?.initiator === 'user' && !/оплат/i.test(o.cancellation.title ?? '')) return 'BUYER_CANCELED';
+  return o.status === 'delivered' || delivery === 'delivered' || delivery === 'delivered_cash_cruise' ? 'RECEIVED' : null;
+}
+
 export function mapPromOrder(o: PromOrder): NormalizedOrder {
   const name = [o.client_last_name, o.client_first_name, o.client_second_name].filter(Boolean).join(' ').trim();
   const items = (o.products ?? []).map((p) => {
@@ -104,6 +112,8 @@ export function mapPromOrder(o: PromOrder): NormalizedOrder {
     deliveryProvider: o.delivery_provider_data?.provider ?? null,
     deliveryAddress: o.delivery_address || null,
     trackingNumber: o.delivery_provider_data?.declaration_number || null,
+    outcome: promOutcome(o),
+    buyerRating: null,
     placedAt: parsePromDate(o.date_created) ?? new Date(),
     externalUpdatedAt: parsePromDate(o.date_modified ?? null),
     items,

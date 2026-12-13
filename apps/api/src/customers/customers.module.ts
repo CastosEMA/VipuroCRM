@@ -7,6 +7,8 @@ import { pageQuery, toSkipTake } from '../common/pagination.js';
 import { normalizePhone } from '../common/phone.js';
 import { ZodPipe } from '../common/zod.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { buyerOrders } from './buyer-history.js';
+import { assessBuyer } from './buyer-history.rules.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 const listQuery = pageQuery.extend({ q: z.string().trim().max(100).optional(), tag: z.string().max(40).optional() });
@@ -67,7 +69,8 @@ export class CustomersService {
       _sum: { total: true },
       _count: true,
     });
-    return { ...customer, lifetimeValue: agg._sum.total ?? 0, completedOrders: agg._count };
+    const buyer = assessBuyer((await buyerOrders(this.prisma, organizationId, [id])).get(id) ?? []);
+    return { ...customer, buyer, lifetimeValue: agg._sum.total ?? 0, completedOrders: agg._count };
   }
 
   async create(auth: AuthContext, input: z.infer<typeof customerBody>) {

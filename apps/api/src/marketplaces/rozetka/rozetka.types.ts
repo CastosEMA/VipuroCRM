@@ -50,6 +50,8 @@ export interface RozetkaOrder {
   recipient_title?: RozetkaPerson | null;
   user?: { id: number; contact_fio?: string | null } | null;
   ttn?: string | null;
+  /** Share of orders the buyer collects across Rozetka: 1 high, 2 medium, 3 low. Marked deprecated in their docs. */
+  user_rating?: number | null;
   delivery?: {
     delivery_service_name?: string | null;
     recipient_title?: string | RozetkaPerson | null;

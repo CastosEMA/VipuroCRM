@@ -1,6 +1,6 @@
 import { parseKyivDateTime } from '../../common/kyiv-time.js';
 import { toMinor } from '../../common/money.js';
-import type { ListingStatus, OrderStatus, PaymentStatus } from '../../generated/prisma/enums.js';
+import type { ListingStatus, OrderOutcome, OrderStatus, PaymentStatus } from '../../generated/prisma/enums.js';
 import type { ExternalCategory, ListingAttribute, NormalizedConversation, NormalizedListing, NormalizedMessage, NormalizedOrder } from '../marketplace.types.js';
 import type { RozetkaCategory, RozetkaChat, RozetkaGoods, RozetkaMessage, RozetkaOrder, RozetkaParam, RozetkaPerson } from './rozetka.types.js';
 
@@ -38,6 +38,17 @@ export const ROZETKA_CANCEL_REASONS = [
 ] as const;
 
 // ── Orders ──
+/** Only what the buyer did for sure. "Could not reach", "fake order" and the like are the seller's word, so they are left out. */
+const OUTCOME = new Map<number, OrderOutcome>([
+  [6, 'RECEIVED'],
+  [68, 'RECEIVED'],
+  [11, 'NOT_COLLECTED'], // did not come for the order
+  [12, 'NOT_COLLECTED'], // refused at the counter
+  [40, 'BUYER_CANCELED'], // changed their mind
+  [45, 'BUYER_CANCELED'], // canceled by the buyer
+  [50, 'BUYER_CANCELED'], // never paid
+]);
+
 const personName = (p: RozetkaPerson | string | null | undefined) =>
   typeof p === 'string' ? p.trim() : p?.full_name?.trim() || [p?.last_name, p?.first_name, p?.second_name].filter(Boolean).join(' ').trim();
 
@@ -92,6 +103,8 @@ export function mapRozetkaOrder(o: RozetkaOrder): NormalizedOrder {
     deliveryProvider: mapProvider(d?.delivery_service_name),
     deliveryAddress: address.length ? address.join(', ') : null,
     trackingNumber: o.ttn || null,
+    outcome: OUTCOME.get(o.status) ?? null,
+    buyerRating: [1, 2, 3].includes(Number(o.user_rating)) ? Number(o.user_rating) : null,
     placedAt: parseKyivDateTime(o.created) ?? new Date(),
     externalUpdatedAt: parseKyivDateTime(o.changed),
     items,

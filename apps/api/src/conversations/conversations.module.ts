@@ -5,6 +5,8 @@ import type { AuthContext } from '../auth/auth.types.js';
 import { pageQuery, toSkipTake } from '../common/pagination.js';
 import { ZodPipe } from '../common/zod.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { buyerOrders } from '../customers/buyer-history.js';
+import { assessBuyer } from '../customers/buyer-history.rules.js';
 import { MarketplaceError } from '../marketplaces/marketplace.types.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ShopCredentialsService } from '../shops/shop-credentials.service.js';
@@ -60,7 +62,9 @@ export class ConversationsService {
       },
     });
     if (!c) throw new NotFoundException('Conversation not found');
-    return c;
+    if (!c.customer) return c;
+    const buyer = assessBuyer((await buyerOrders(this.prisma, organizationId, [c.customer.id])).get(c.customer.id) ?? []);
+    return { ...c, customer: { ...c.customer, buyer } };
   }
 
   async messages(organizationId: string, id: string, q: z.infer<typeof messagesQuery>) {

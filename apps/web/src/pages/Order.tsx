@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Package, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { BuyerHistory, BuyerTag, canStillAct } from '../components/BuyerHistory';
 import { Messengers } from '../components/Messengers';
 import { ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, StatusBadge, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -66,6 +67,7 @@ export function OrderPage() {
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h1 className="text-xl font-semibold tracking-tight">{o.number}</h1>
             <StatusBadge status={o.status} />
+            {o.outcome === 'NOT_COLLECTED' && <BuyerTag order={o} />}
             <MarketplaceBadge marketplace={o.shop.marketplace} name={o.shop.name} />
           </div>
           <div className="mt-1 text-sm text-slate-500">
@@ -164,6 +166,7 @@ export function OrderPage() {
               <div className="font-medium">{o.customerName}</div>
               <div>{fmtPhone(o.customerPhone)}</div>
               <div className="py-1"><Messengers phone={o.customerPhone} /></div>
+              <BuyerHistory buyer={o.buyer} warn={canStillAct(o.status) && o.outcome !== 'NOT_COLLECTED'} />
               {o.customerEmail && <div className="text-slate-600">{o.customerEmail}</div>}
               {o.customerNote && <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">«{o.customerNote}»</div>}
               {o.customer && (

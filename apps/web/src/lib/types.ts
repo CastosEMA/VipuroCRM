@@ -59,6 +59,15 @@ export interface MarketplaceInfo {
   cancelReasons: { value: string; label: string }[];
 }
 
+export interface BuyerHistory {
+  received: number;
+  notCollected: number;
+  canceled: number;
+  /** Rozetka's estimate: 1 usually collects, 3 rarely. */
+  rating: number | null;
+  risky: boolean;
+}
+
 export interface OrderRow {
   id: string;
   number: string;
@@ -70,6 +79,8 @@ export interface OrderRow {
   customerName: string;
   customerPhone: string | null;
   trackingNumber: string | null;
+  outcome: 'RECEIVED' | 'NOT_COLLECTED' | 'BUYER_CANCELED' | null;
+  buyer: BuyerHistory | null;
   placedAt: string;
   shop: ShopRef;
   _count: { items: number };

@@ -4,7 +4,7 @@ import type {
   Marketplace,
   MessageDirection,
   MessageKind,
-  OrderStatus,
+  OrderOutcome, OrderStatus,
   PaymentStatus,
 } from '../generated/prisma/enums.js';
 
@@ -37,6 +37,8 @@ export interface NormalizedOrder {
   deliveryProvider: string | null;
   deliveryAddress: string | null;
   trackingNumber: string | null;
+  outcome: OrderOutcome | null;
+  buyerRating: number | null;
   placedAt: Date;
   externalUpdatedAt: Date | null;
   items: NormalizedOrderItem[];
