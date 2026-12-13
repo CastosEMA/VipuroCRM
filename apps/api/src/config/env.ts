@@ -5,6 +5,9 @@ const boolish = z
   .default('true')
   .transform((v) => v === 'true' || v === '1');
 
+/** docker compose passes unset variables as empty strings. */
+const optional = z.string().trim().optional().transform((v) => v || undefined);
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(4000),
@@ -23,6 +26,12 @@ export const envSchema = z.object({
   SYNC_ORDERS_EVERY_SECONDS: z.coerce.number().int().min(30).default(120),
   SYNC_CONVERSATIONS_EVERY_SECONDS: z.coerce.number().int().min(30).default(60),
   SYNC_LISTINGS_EVERY_SECONDS: z.coerce.number().int().min(300).default(3600),
+  /** Outgoing mail (password reset). Without SMTP_HOST and MAIL_FROM the feature reports itself as not set up. */
+  SMTP_HOST: optional,
+  SMTP_PORT: z.preprocess((v) => v || undefined, z.coerce.number().int().positive().default(465)),
+  SMTP_USER: optional,
+  SMTP_PASSWORD: optional,
+  MAIL_FROM: optional,
 });
 
 export type Env = z.infer<typeof envSchema>;

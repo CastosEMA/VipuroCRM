@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const password = z.string().min(10, 'Password must be at least 10 characters').max(200);
+const password = z.string().min(10, 'Пароль має містити щонайменше 10 символів').max(200);
 const email = z.email().max(254).transform((v) => v.trim().toLowerCase());
 
 export const registerSchema = z.object({
@@ -19,6 +19,10 @@ export const loginSchema = z.object({
 export const switchOrgSchema = z.object({ organizationId: z.uuid() });
 
 export const changePasswordSchema = z.object({ currentPassword: z.string().min(1), newPassword: password });
+
+export const forgotPasswordSchema = z.object({ email });
+
+export const resetPasswordSchema = z.object({ token: z.string().min(20).max(200), newPassword: password });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;

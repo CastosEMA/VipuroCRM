@@ -186,6 +186,20 @@ export class MarketplaceAuthError extends MarketplaceError {
   }
 }
 
+/** The marketplace's bot protection turned our server away before looking at the token. Retrying does not help. */
+export class MarketplaceBlockedError extends MarketplaceError {
+  constructor(readonly byRegion: boolean, status: number) {
+    super(
+      byRegion
+        ? 'Маркетплейс не приймає запити з країни, де стоїть сервер CRM. Ваш токен тут ні до чого.'
+        : 'Захист маркетплейсу від ботів не пропустив запит сервера CRM. Ваш токен тут ні до чого, спробуйте пізніше.',
+      status,
+      false,
+    );
+    this.name = 'MarketplaceBlockedError';
+  }
+}
+
 export class MarketplaceUnsupportedError extends MarketplaceError {
   constructor(what: string) {
     super(`Not supported by this marketplace: ${what}`, 400, false);

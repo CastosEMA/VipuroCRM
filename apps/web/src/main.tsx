@@ -14,6 +14,7 @@ import { DashboardPage } from './pages/Dashboard';
 import { InboxPage } from './pages/Inbox';
 import { OrderPage } from './pages/Order';
 import { OrdersPage } from './pages/Orders';
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/Password';
 import { PricingPage } from './pages/Pricing';
 import { ProductPage } from './pages/Product';
 import { ProductsPage } from './pages/Products';
@@ -53,6 +54,8 @@ createRoot(document.getElementById('root')!).render(
             <Routes>
               <Route path="/login" element={<PublicOnly><AuthPage mode="login" /></PublicOnly>} />
               <Route path="/register" element={<PublicOnly><AuthPage mode="register" /></PublicOnly>} />
+              <Route path="/forgot-password" element={<PublicOnly><ForgotPasswordPage /></PublicOnly>} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route element={<Protected><Layout /></Protected>}>
                 <Route index element={<DashboardPage />} />
                 <Route path="orders" element={<OrdersPage />} />

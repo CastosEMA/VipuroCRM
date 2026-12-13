@@ -14,6 +14,7 @@ import { CustomersModule } from './customers/customers.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthController } from './health/health.controller.js';
+import { MailModule } from './mail/mail.module.js';
 import { MarketplacesModule } from './marketplaces/marketplaces.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
@@ -41,11 +42,13 @@ import { SyncModule } from './sync/sync.module.js';
       useFactory: (env: Env) => ({
         throttlers: [{ name: 'default', ttl: 60_000, limit: 300 }],
         skipIf: () => env.NODE_ENV === 'test',
+        errorMessage: 'Забагато спроб. Зачекайте хвилину.',
       }),
     }),
     DatabaseModule,
     CryptoModule,
     AuditModule,
+    MailModule,
     AuthModule,
     MarketplacesModule,
     StockModule,

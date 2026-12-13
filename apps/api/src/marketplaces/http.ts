@@ -1,4 +1,4 @@
-import { MarketplaceAuthError, MarketplaceError } from './marketplace.types.js';
+import { MarketplaceAuthError, MarketplaceBlockedError, MarketplaceError } from './marketplace.types.js';
 
 export interface HttpRequest {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -47,6 +47,13 @@ export async function requestJson<T>(req: HttpRequest, opts: HttpClientOptions =
       throw new MarketplaceError(`Network error: ${(err as Error).message}`, undefined, true);
     }
 
+    // An HTML "Bot protection" page (Prom) is not a rate limit and says nothing about the token.
+    const suspicion = res.headers.get('x-ips-suspection') ?? '';
+    const html = res.headers.get('content-type')?.includes('text/html');
+    if ((res.status === 429 || res.status === 403) && (suspicion || (html && /bot protection|captcha/i.test(await res.clone().text())))) {
+      throw new MarketplaceBlockedError(/BlockedRegion/i.test(suspicion), res.status);
+    }
+
     if (res.status === 401 || res.status === 403) throw new MarketplaceAuthError();
 
     if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
@@ -58,7 +65,7 @@ export async function requestJson<T>(req: HttpRequest, opts: HttpClientOptions =
     const text = await res.text();
     const data = text ? safeJson(text) : undefined;
     if (!res.ok) {
-      const detail = typeof data === 'object' && data ? JSON.stringify(data).slice(0, 500) : text.slice(0, 500);
+      const detail = typeof data === 'object' && data ? JSON.stringify(data).slice(0, 500) : /^\s*</.test(text) ? 'сторінка замість даних' : text.slice(0, 500);
       throw new MarketplaceError(`HTTP ${res.status} ${req.method} ${url.pathname}: ${detail}`, res.status, res.status === 429 || res.status >= 500);
     }
     return data as T;

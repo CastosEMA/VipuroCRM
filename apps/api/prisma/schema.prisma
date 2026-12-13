@@ -29,6 +29,20 @@ model User {
 
   memberships Membership[]
   sessions    Session[]
+  resets      PasswordReset[]
+}
+
+/// One-time password reset link; only the token's hash is stored.
+model PasswordReset {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Organization {

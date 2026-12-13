@@ -43,7 +43,7 @@ export class AuthService {
 
   async register(input: RegisterInput, meta: ClientMeta): Promise<IssuedTokens> {
     const exists = await this.prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
-    if (exists) throw new ConflictException('Email is already registered');
+    if (exists) throw new ConflictException('Цей email уже зареєстровано. Увійдіть або відновіть пароль.');
 
     const passwordHash = await AuthService.hashPassword(input.password);
     const slug = await this.uniqueSlug(input.organizationName);
@@ -67,8 +67,8 @@ export class AuthService {
       include: { memberships: { orderBy: { createdAt: 'asc' } } },
     });
     const valid = await argon2.verify(user?.passwordHash ?? (await this.dummyHash), input.password).catch(() => false);
-    if (!user || !valid) throw new UnauthorizedException('Invalid email or password');
-    if (!user.isActive) throw new ForbiddenException('Account is disabled');
+    if (!user || !valid) throw new UnauthorizedException('Неправильний email або пароль');
+    if (!user.isActive) throw new ForbiddenException('Акаунт вимкнено');
 
     const membership = input.organizationId
       ? user.memberships.find((m) => m.organizationId === input.organizationId)
@@ -143,7 +143,7 @@ export class AuthService {
 
   async changePassword(userId: string, currentPassword: string, newPassword: string) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    if (!(await argon2.verify(user.passwordHash, currentPassword))) throw new UnauthorizedException('Wrong password');
+    if (!(await argon2.verify(user.passwordHash, currentPassword))) throw new UnauthorizedException('Неправильний поточний пароль');
     await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: await AuthService.hashPassword(newPassword) } });
     await this.logoutAll(userId);
   }

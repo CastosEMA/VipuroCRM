@@ -148,7 +148,7 @@ export class ShopsService {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof MarketplaceError) throw new BadRequestException(`Connection test failed: ${err.message}`);
+      if (err instanceof MarketplaceError) throw new BadRequestException(`Не вдалося підключити. ${err.message}`);
       throw err;
     }
   }

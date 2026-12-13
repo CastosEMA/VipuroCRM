@@ -5,12 +5,15 @@ import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ZodPipe } from '../common/zod.js';
 import { AuthService, type ClientMeta, type IssuedTokens } from './auth.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 import type { AuthContext } from './auth.types.js';
 import { Auth, Public } from './decorators.js';
 import {
   changePasswordSchema,
+  forgotPasswordSchema,
   loginSchema,
   registerSchema,
+  resetPasswordSchema,
   switchOrgSchema,
   type LoginInput,
   type RegisterInput,
@@ -22,6 +25,7 @@ export const REFRESH_COOKIE = 'vipuro_rt';
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly resets: PasswordResetService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -90,6 +94,23 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.auth.changePassword(auth.userId, body.currentPassword, body.newPassword);
+    this.clearCookie(res);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('forgot-password')
+  forgotPassword(@Body(new ZodPipe(forgotPasswordSchema)) body: { email: string }) {
+    this.resets.request(body.email);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(204)
+  @Post('reset-password')
+  async resetPassword(@Body(new ZodPipe(resetPasswordSchema)) body: { token: string; newPassword: string }, @Res({ passthrough: true }) res: Response) {
+    await this.resets.reset(body.token, body.newPassword);
     this.clearCookie(res);
   }
 

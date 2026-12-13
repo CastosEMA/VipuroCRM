@@ -1,5 +1,5 @@
 import { requestJson } from './http.js';
-import { MarketplaceAuthError, MarketplaceError } from './marketplace.types.js';
+import { MarketplaceAuthError, MarketplaceBlockedError, MarketplaceError } from './marketplace.types.js';
 
 const res = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -25,6 +25,18 @@ describe('requestJson', () => {
     const fetchImpl = vi.fn().mockResolvedValue(res(401, {}));
     await expect(requestJson({ method: 'GET', url: 'https://x.test/a' }, { fetchImpl, sleep })).rejects.toBeInstanceOf(MarketplaceAuthError);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('recognizes a bot-protection page: no retries, not an auth error, no HTML in the message', async () => {
+    const page = (headers: Record<string, string> = {}) => new Response('<!DOCTYPE html><title>Bot protection</title>', { status: 429, headers: { 'content-type': 'text/html; charset=utf-8', ...headers } });
+    const fetchImpl = vi.fn().mockResolvedValueOnce(page({ 'x-ips-suspection': 'BlockedRegion, NoCookie' })).mockResolvedValueOnce(page());
+    const run = () => requestJson({ method: 'GET', url: 'https://x.test/a' }, { fetchImpl, sleep }).catch((e) => e);
+    const region = await run();
+    expect(region).toBeInstanceOf(MarketplaceBlockedError);
+    expect(region).toMatchObject({ byRegion: true, retryable: false });
+    expect(region.message).not.toContain('<');
+    expect(await run()).toMatchObject({ byRegion: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it('serializes query params and skips empty ones', async () => {
