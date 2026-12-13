@@ -130,6 +130,10 @@ describe('Linking one product across marketplaces', () => {
     expect(await c.ask()).toMatchObject({ productId: c.product, reason: 'MEMORY', strong: true });
     await api().patch('/api/organization/match-sharing').set(b.h).send({ shareMatches: false }).expect(200);
     expect(await c.ask()).toMatchObject({ strong: false });
+    // Whoever stops sharing stops receiving, though the others still share.
+    await share(b.h);
+    await api().patch('/api/organization/match-sharing').set(c.h).send({ shareMatches: false }).expect(200);
+    expect(await c.ask()).toBeUndefined();
 
     // Nobody answers for another seller.
     await api().post(`/api/listings/${c.listingId}/not-same`).set(a.h).send({ productId: a.product }).expect(404);
