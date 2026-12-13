@@ -22,11 +22,11 @@ export function parsePromDate(value: string | null | undefined, assume: 'kyiv' |
   return new Date(asUtc.getTime() - kyivOffsetMinutes(asUtc) * 60_000);
 }
 
-/** "YYYY-MM-DDTHH:mm:ss" in the given zone, as Prom query params expect. */
-export function formatPromQueryDate(d: Date, zone: 'kyiv' | 'utc'): string {
-  const shifted = zone === 'utc' ? d : new Date(d.getTime() + kyivOffsetMinutes(d) * 60_000);
-  return shifted.toISOString().slice(0, 19);
-}
+/**
+ * "YYYY-MM-DDTHH:mm:ss", the only format Prom takes in queries. It reads it as UTC (checked on a live
+ * shop 13.12.2026): Kyiv time would ask for changes from the future and silently find nothing.
+ */
+export const formatPromQueryDate = (d: Date) => d.toISOString().slice(0, 19);
 
 // ── Orders ──
 export const PROM_TO_STATUS: Record<string, OrderStatus> = {

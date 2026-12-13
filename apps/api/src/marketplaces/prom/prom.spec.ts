@@ -81,10 +81,8 @@ describe('Prom mapper', () => {
     expect(parsePromDate('2026-01-15T12:00:00', 'utc')?.toISOString()).toBe('2026-01-15T12:00:00.000Z');
   });
 
-  it('formats query dates without the old minutes/month bug', () => {
-    const d = new Date('2026-03-05T07:08:09Z');
-    expect(formatPromQueryDate(d, 'utc')).toBe('2026-03-05T07:08:09');
-    expect(formatPromQueryDate(d, 'kyiv')).toBe('2026-03-05T09:08:09');
+  it('asks Prom in UTC, never in Kyiv time', () => {
+    expect(formatPromQueryDate(new Date('2026-03-05T07:08:09Z'))).toBe('2026-03-05T07:08:09');
   });
 
   it('maps chat messages', () => {
@@ -136,7 +134,7 @@ describe('PromAdapter transport', () => {
     expect(ids).toHaveLength(101);
     const second = new URL(String(fetchImpl.mock.calls[1]![0]));
     expect(second.searchParams.get('last_id')).toBe('400');
-    expect(second.searchParams.get('last_modified_from')).toBe('2026-07-01T03:00:00');
+    expect(second.searchParams.get('last_modified_from')).toBe('2026-07-01T00:00:00');
     expect(fetchImpl.mock.calls[0]![1].headers.Authorization).toBe(`Bearer ${'t'.repeat(30)}`);
   });
 

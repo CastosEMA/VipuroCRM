@@ -53,10 +53,10 @@ export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
 
   async *fetchOrders(creds: PromCredentials, opts: FetchOrdersOptions): AsyncIterable<NormalizedOrder> {
     const filter = opts.placed
-      ? { date_from: formatPromQueryDate(opts.placed.from, 'kyiv'), date_to: formatPromQueryDate(opts.placed.to, 'kyiv') }
+      ? { date_from: formatPromQueryDate(opts.placed.from), date_to: formatPromQueryDate(opts.placed.to) }
       : opts.modifiedSince
-      ? { last_modified_from: formatPromQueryDate(opts.modifiedSince, 'kyiv') }
-      : { date_from: formatPromQueryDate(new Date(Date.now() - INITIAL_ORDERS_DAYS * 86_400_000), 'kyiv') };
+      ? { last_modified_from: formatPromQueryDate(opts.modifiedSince) }
+      : { date_from: formatPromQueryDate(new Date(Date.now() - INITIAL_ORDERS_DAYS * 86_400_000)) };
     let lastId: number | undefined;
     for (;;) {
       const { orders } = await this.call<{ orders: PromOrder[] }>(creds, 'GET', '/orders/list', {
@@ -103,7 +103,7 @@ export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
     let offset = 0;
     while (offset < MAX_ROOMS_PER_RUN) {
       const res = await this.chat<{ rooms: PromChatRoom[] }>(creds, 'GET', '/chat/rooms', {
-        date_from: formatPromQueryDate(since, 'utc'),
+        date_from: formatPromQueryDate(since),
         limit: ROOMS_PAGE,
         offset,
         sort: 'desc',
@@ -138,7 +138,7 @@ export class PromAdapter implements MarketplaceAdapter<PromCredentials> {
       const { products } = await this.call<{ products: PromProduct[] }>(creds, 'GET', '/products/list', {
         limit: PAGE,
         last_id: lastId,
-        ...(opts.modifiedSince ? { last_modified_from: formatPromQueryDate(opts.modifiedSince, 'kyiv') } : {}),
+        ...(opts.modifiedSince ? { last_modified_from: formatPromQueryDate(opts.modifiedSince) } : {}),
       });
       for (const p of products ?? []) yield mapPromProduct(p);
       if (!products || products.length < PAGE) return;
