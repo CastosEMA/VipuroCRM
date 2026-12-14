@@ -48,8 +48,9 @@ describe('Shop write lock', () => {
     expect(status.body.message).toContain('закрито від змін');
     expect((await prisma.order.findUniqueOrThrow({ where: { id: t.order.id } })).status).toBe('NEW');
 
-    await api().post(`/api/orders/${t.order.id}/tracking`).set(t.h).send({ trackingNumber: '20450000000000' }).expect(400);
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: t.order.id } })).trackingNumber).not.toBe('20450000000000');
+    await api().post(`/api/orders/${t.order.id}/tracking`).set(t.h).send({ trackingNumber: '20450000000000' }).expect(201);
+    // Kept here only: the marketplace was not told.
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: t.order.id } })).trackingNumber).toBe('20450000000000');
 
     const push = await api().post('/api/pricing/apply').set(t.h).send({ items: [{ listingId: t.listing.id, quantity: 0 }] }).expect(200);
     expect(push.body.updated).toEqual([]);

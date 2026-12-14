@@ -1,11 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, ExternalLink, FilePlus2, Printer } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { api, apiBlob, errorMessage } from '../lib/api';
-import { fmtMoney, fmtPhone, parseMoney } from '../lib/format';
-import type { OrderDetail, OrderStatus, PostAccount } from '../lib/types';
+import { useAuth } from '../lib/auth';
+import { fmtMoney, fmtPhone, hasRole, parseMoney } from '../lib/format';
+import type { OrderDetail, OrderStatus, PostSender } from '../lib/types';
 import { isNovaPoshta, ParcelState, Tracking } from './Carrier';
+import { parcelFields, parcelNumbers, ParcelSize, SenderDialog, senderLabel, useSenders } from './PostSender';
 import { ErrorNote, Field, Loading, Modal, useToast } from './ui';
 import { type Place, useDebounced, WarehousePicker } from './WarehousePicker';
 
@@ -20,15 +21,11 @@ interface Draft {
   address: string | null;
   declared: number;
   cod: number;
-  senderPays: boolean;
-  weightGrams: number;
-  lengthCm: number;
-  widthCm: number;
-  heightCm: number;
-  description: string;
+  /** The shop's own sender or the common one. */
+  senderId: string;
+  /** What to write as the contents, unless the sender has a text of their own. */
+  contents: string;
 }
-
-export const usePostAccount = () => useQuery({ queryKey: ['np', 'account'], queryFn: () => api<PostAccount>('/nova-poshta/account'), staleTime: 60_000 });
 
 function useCopy() {
   const toast = useToast();
@@ -44,7 +41,9 @@ export function WaybillBlock({ order: o }: { order: OrderDetail }) {
   const qc = useQueryClient();
   const toast = useToast();
   const copy = useCopy();
-  const account = usePostAccount();
+  const { role } = useAuth();
+  const senders = useSenders();
+  const [connecting, setConnecting] = useState(false);
   const [creating, setCreating] = useState(false);
   const [label, setLabel] = useState(false);
   const refresh = () => {
@@ -63,7 +62,7 @@ export function WaybillBlock({ order: o }: { order: OrderDetail }) {
   const own = w?.state === 'CREATED' && w.number === o.trackingNumber ? w : null;
   const np = isNovaPoshta(o);
   const npNumber = np && /^\d{14}$/.test(o.trackingNumber ?? '');
-  const connected = account.data?.connected;
+  const connected = Boolean(senders.data?.length);
   const handedOver = o.parcelNumber === o.trackingNumber && o.parcelCode !== null && o.parcelCode > 3;
 
   return (
@@ -79,6 +78,7 @@ export function WaybillBlock({ order: o }: { order: OrderDetail }) {
           </div>
           {own && (
             <dl className="space-y-1.5 text-sm">
+              {own.senderName && <Line label="Відправник" value={own.senderName} />}
               <Line label="Отримувач" value={own.recipientName} />
               <Line label="Телефон" value={fmtPhone(own.recipientPhone)} />
               <Line label="Адреса" value={own.address} />
@@ -109,11 +109,14 @@ export function WaybillBlock({ order: o }: { order: OrderDetail }) {
         </div>
       )}
 
-      {!o.trackingNumber && !w && np && SENDABLE.includes(o.status) && account.data && (
-        account.data.ready
+      {!o.trackingNumber && !w && np && SENDABLE.includes(o.status) && senders.data && (
+        connected
           ? <button className="btn-primary w-full" onClick={() => setCreating(true)}><FilePlus2 className="size-4" /> Створити ТТН</button>
-          : <p className="text-sm text-slate-600">Щоб створювати ТТН прямо тут, <Link className="text-brand-700 hover:underline" to="/settings">{connected ? 'виберіть відділення відправки' : 'підключіть Нову Пошту'}</Link>.</p>
+          : hasRole(role, 'ADMIN')
+            ? <button className="btn-secondary w-full" onClick={() => setConnecting(true)}>Підключити Нову Пошту для ТТН</button>
+            : <p className="text-sm text-slate-600">Щоб створювати ТТН прямо тут, власник має підключити Нову Пошту в «Налаштуваннях».</p>
       )}
+      {connecting && <SenderDialog onClose={() => setConnecting(false)} onSaved={() => setCreating(true)} />}
       {creating && <WaybillForm order={o} onClose={() => { setCreating(false); refresh(); }} onPrint={() => { setCreating(false); refresh(); setLabel(true); }} />}
       {label && <LabelView orderId={o.id} onClose={() => setLabel(false)} />}
     </>
@@ -129,6 +132,7 @@ const Line = ({ label, value }: { label: string; value: string }) => (
 
 function WaybillForm({ order, onClose, onPrint }: { order: OrderDetail; onClose: () => void; onPrint: () => void }) {
   const draft = useQuery({ queryKey: ['np', 'draft', order.id], queryFn: () => api<Draft>(`/orders/${order.id}/waybill`), gcTime: 0, staleTime: Infinity });
+  const senders = useSenders();
   const [done, setDone] = useState<{ number: string; warning: string | null } | null>(null);
   const copy = useCopy();
   if (done) {
@@ -139,14 +143,20 @@ function WaybillForm({ order, onClose, onPrint }: { order: OrderDetail; onClose:
       </Modal>
     );
   }
-  if (!draft.data) {
-    return <Modal open onClose={onClose} title="Нова ТТН">{draft.error ? <ErrorNote error={draft.error} /> : <Loading />}</Modal>;
+  if (!draft.data || !senders.data) {
+    return <Modal open onClose={onClose} title="Нова ТТН">{draft.error ?? senders.error ? <ErrorNote error={draft.error ?? senders.error} /> : <Loading />}</Modal>;
   }
-  return <WaybillFields order={order} draft={draft.data} onClose={onClose} onDone={setDone} />;
+  return <WaybillFields order={order} draft={draft.data} senders={senders.data} onClose={onClose} onDone={setDone} />;
 }
 
-function WaybillFields({ order, draft, onClose, onDone }: { order: OrderDetail; draft: Draft; onClose: () => void; onDone: (r: { number: string; warning: string | null }) => void }) {
+function WaybillFields({ order, draft, senders, onClose, onDone }: { order: OrderDetail; draft: Draft; senders: PostSender[]; onClose: () => void; onDone: (r: { number: string; warning: string | null }) => void }) {
+  const { role } = useAuth();
+  const admin = hasRole(role, 'ADMIN');
+  const [editing, setEditing] = useState<PostSender | 'new' | null>(null);
+  /** What comes from the sender: filled in again when another one is chosen. */
+  const bySender = (s: PostSender) => ({ senderId: s.id, senderPays: s.senderPays, ...parcelFields(s), description: s.description || draft.contents });
   const [f, setF] = useState({
+    ...bySender(senders.find((s) => s.id === draft.senderId) ?? senders[0]!),
     lastName: draft.lastName,
     firstName: draft.firstName,
     middleName: draft.middleName,
@@ -155,26 +165,19 @@ function WaybillFields({ order, draft, onClose, onDone }: { order: OrderDetail; 
     declared: String(draft.declared / 100),
     paysHere: draft.cod > 0,
     cod: String((draft.cod || draft.declared) / 100),
-    senderPays: draft.senderPays,
-    weight: String(draft.weightGrams / 1000).replace('.', ','),
-    lengthCm: String(draft.lengthCm),
-    widthCm: String(draft.widthCm),
-    heightCm: String(draft.heightCm),
-    description: draft.description,
   });
+  const sender = senders.find((s) => s.id === f.senderId);
   const set = (patch: Partial<typeof f>) => setF((old) => ({ ...old, ...patch }));
   const parcel = {
+    senderId: f.senderId,
     warehouseRef: f.warehouse?.ref ?? '',
     senderPays: f.senderPays,
     declared: parseMoney(f.declared),
     cod: f.paysHere ? parseMoney(f.cod) : 0,
-    weightGrams: Math.round(Number(f.weight.replace(',', '.')) * 1000),
-    lengthCm: Number(f.lengthCm),
-    widthCm: Number(f.widthCm),
-    heightCm: Number(f.heightCm),
+    ...parcelNumbers(f),
   };
   const size = (v: number) => Number.isInteger(v) && v >= 1 && v <= 300;
-  const parcelOk = Boolean(parcel.warehouseRef) && parcel.declared >= 100 && (!f.paysHere || parcel.cod > 0) && parcel.weightGrams >= 100 && parcel.weightGrams <= 30_000 && [parcel.lengthCm, parcel.widthCm, parcel.heightCm].every(size);
+  const parcelOk = Boolean(sender?.ready && parcel.warehouseRef) && parcel.declared >= 100 && (!f.paysHere || parcel.cod > 0) && parcel.weightGrams >= 100 && parcel.weightGrams <= 30_000 && [parcel.lengthCm, parcel.widthCm, parcel.heightCm].every(size);
   const personOk = f.lastName.trim().length > 1 && f.firstName.trim().length > 1 && f.phone.replace(/\D/g, '').length >= 9 && f.description.trim().length > 2;
 
   const asked = useDebounced(JSON.stringify(parcel), 600);
@@ -195,14 +198,35 @@ function WaybillFields({ order, draft, onClose, onDone }: { order: OrderDetail; 
   });
 
   return (
+    <>
+    {editing && <SenderDialog sender={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(s) => set(bySender(s))} />}
     <Modal
-      open
+      open={!editing}
       wide
       onClose={create.isPending ? () => undefined : onClose}
       title={`Нова ТТН для ${order.number}`}
       footer={<><button className="btn-secondary" disabled={create.isPending} onClick={onClose}>Назад</button><button className="btn-primary" disabled={!parcelOk || !personOk || create.isPending} onClick={() => create.mutate()}>{create.isPending ? 'Створюємо…' : 'Створити ТТН'}</button></>}
     >
       <div className="space-y-5">
+        <div>
+          <Field label="Від кого">
+            <select
+              className="input"
+              value={f.senderId}
+              onChange={(e) => {
+                const next = senders.find((s) => s.id === e.target.value);
+                if (next) set(bySender(next));
+                else setEditing('new');
+              }}
+            >
+              {senders.map((s) => <option key={s.id} value={s.id}>{senderLabel(s)}</option>)}
+              {admin && <option value="">+ Інший ключ або відділення</option>}
+            </select>
+          </Field>
+          {sender && (sender.ready
+            ? <p className="mt-1 text-xs text-slate-500">{sender.cityName}, {sender.warehouseName}</p>
+            : <p className="mt-1 text-sm text-amber-700">Не вибрано, з якого відділення їде посилка. {admin && <button type="button" className="text-brand-700 hover:underline" onClick={() => setEditing(sender)}>Вибрати</button>}</p>)}
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Прізвище"><input className="input" value={f.lastName} onChange={(e) => set({ lastName: e.target.value })} /></Field>
           <Field label="Ім'я"><input className="input" value={f.firstName} onChange={(e) => set({ firstName: e.target.value })} /></Field>
@@ -217,6 +241,7 @@ function WaybillFields({ order, draft, onClose, onDone }: { order: OrderDetail; 
           <div>
             <Field label="Післяплата, грн"><input className="input disabled:bg-slate-50 disabled:text-slate-400" inputMode="decimal" disabled={!f.paysHere} value={f.paysHere ? f.cod : ''} placeholder="немає" onChange={(e) => set({ cod: e.target.value })} /></Field>
             <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.paysHere} onChange={(e) => set({ paysHere: e.target.checked })} /> Покупець платить за товар на пошті</label>
+            {f.paysHere && sender?.contactName && <p className="mt-1 text-xs text-slate-500">Гроші отримає: {sender.contactName}</p>}
             <p className="mt-1 text-xs text-slate-500">Оплата в замовленні: {order.paymentMethod ?? 'не вказано'}</p>
           </div>
           <Field label="Оціночна вартість, грн"><input className="input" inputMode="decimal" value={f.declared} onChange={(e) => set({ declared: e.target.value })} /></Field>
@@ -238,17 +263,7 @@ function WaybillFields({ order, draft, onClose, onDone }: { order: OrderDetail; 
         <ErrorNote error={create.error ?? price.error} />
       </div>
     </Modal>
-  );
-}
-
-export function ParcelSize({ value, onChange }: { value: { weight: string; lengthCm: string; widthCm: string; heightCm: string }; onChange: (v: Partial<{ weight: string; lengthCm: string; widthCm: string; heightCm: string }>) => void }) {
-  return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <Field label="Вага, кг"><input className="input" inputMode="decimal" value={value.weight} onChange={(e) => onChange({ weight: e.target.value })} /></Field>
-      <Field label="Довжина, см"><input className="input" inputMode="numeric" value={value.lengthCm} onChange={(e) => onChange({ lengthCm: e.target.value })} /></Field>
-      <Field label="Ширина, см"><input className="input" inputMode="numeric" value={value.widthCm} onChange={(e) => onChange({ widthCm: e.target.value })} /></Field>
-      <Field label="Висота, см"><input className="input" inputMode="numeric" value={value.heightCm} onChange={(e) => onChange({ heightCm: e.target.value })} /></Field>
-    </div>
+    </>
   );
 }
 

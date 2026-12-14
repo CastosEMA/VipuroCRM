@@ -30,6 +30,7 @@ beforeEach(async () => {
   np.calls = [];
   np.statuses = [];
   np.saveError = null;
+  np.labelKey = '';
   prom.pushed = [];
   prom.failPush = false;
   // The tracker goes through every shop there is.
@@ -47,36 +48,99 @@ async function setup(opts: { connect?: boolean; unlocked?: boolean } = {}) {
   await app.get(SyncRunner).run(shopId, 'ORDERS', { manual: true });
   const order = await prisma.order.findFirstOrThrow({ where: { shopId } });
   if (opts.unlocked) await api().patch(`/api/shops/${shopId}`).set(h).send({ writeLocked: false }).expect(200);
-  if (opts.connect !== false) {
-    await api().put('/api/nova-poshta/account').set(h).send({ apiKey: KEY }).expect(200);
-    await api().patch('/api/nova-poshta/account').set(h).send({ warehouseRef: BRANCH }).expect(200);
-  }
+  const addSender = async (body: object) => {
+    const { id } = (await api().post('/api/nova-poshta/senders').set(h).send(body).expect(201)).body;
+    return (await api().patch(`/api/nova-poshta/senders/${id}`).set(h).send({ warehouseRef: BRANCH }).expect(200)).body as { id: string; name: string; isDefault: boolean };
+  };
+  const senderId = opts.connect === false ? crypto.randomUUID() : (await addSender({ apiKey: KEY })).id;
   const url = `/api/orders/${order.id}/waybill`;
   const body = {
-    warehouseRef: BRANCH, senderPays: false, declared: 139900, cod: 139900, weightGrams: 1500, lengthCm: 30, widthCm: 20, heightCm: 10,
+    senderId, warehouseRef: BRANCH, senderPays: false, declared: 139900, cod: 139900, weightGrams: 1500, lengthCm: 30, widthCm: 20, heightCm: 10,
     lastName: 'Тестовий', firstName: 'Покупець', phone: '050 000 00 02', description: 'Сумка',
   };
   const fresh = () => prisma.order.findUniqueOrThrow({ where: { id: order.id } });
-  return { h, shopId, order, url, body, fresh };
+  return { h, shopId, order, url, body, fresh, addSender, senderId };
 }
 
-describe('Nova Poshta account', () => {
+const SENDERS = '/api/nova-poshta/senders';
+const KEY2 = 'cd'.repeat(16);
+
+describe('Nova Poshta senders', () => {
   it('keeps the key encrypted and never gives it back', async () => {
     const t = await setup({ connect: false });
-    expect((await api().get('/api/nova-poshta/account').set(t.h).expect(200)).body).toEqual({ connected: false, ready: false });
+    expect((await api().get(SENDERS).set(t.h).expect(200)).body).toEqual([]);
     await api().get(t.url).set(t.h).expect(400);
-    await api().put('/api/nova-poshta/account').set(t.h).send({ apiKey: 'bad0'.repeat(8) }).expect(400);
-    const res = await api().put('/api/nova-poshta/account').set(t.h).send({ apiKey: KEY }).expect(200);
-    expect(res.body).toMatchObject({ connected: true, ready: false, contactName: 'Продавець Тест', contactPhone: '380500000001' });
-    expect((await api().patch('/api/nova-poshta/account').set(t.h).send({ warehouseRef: BRANCH, weightGrams: 800 }).expect(200)).body).toMatchObject({ ready: true, cityName: 'Дніпро', weightGrams: 800 });
-    const stored = await prisma.postAccount.findFirstOrThrow({ where: { organizationId: t.order.organizationId } });
+    for (const bad of [{ apiKey: 'bad0'.repeat(8) }, { apiKey: 'short' }, {}, { apiKey: KEY, keyOf: t.order.id }]) await api().post(SENDERS).set(t.h).send(bad).expect(400);
+    const res = await api().post(SENDERS).set(t.h).send({ apiKey: KEY }).expect(201);
+    expect(res.body).toMatchObject({ ready: false, isDefault: true, name: 'Продавець Тест', contactPhone: '380500000001' });
+    const one = `${SENDERS}/${res.body.id}`;
+    const saved = await api().patch(one).set(t.h).send({ warehouseRef: BRANCH, weightGrams: 800 }).expect(200);
+    expect(saved.body).toMatchObject({ ready: true, cityName: 'Дніпро', weightGrams: 800 });
+    const list = await api().get(SENDERS).set(t.h).expect(200);
+    const stored = await prisma.postSender.findFirstOrThrow({ where: { organizationId: t.order.organizationId } });
     expect(stored.apiKeyEncrypted).not.toContain(KEY);
-    expect(JSON.stringify(res.body)).not.toMatch(new RegExp(`${KEY}|apiKey`));
-    // Another organization has its own account and no way to this order.
-    const other = auth((await registerOrg(app)).token);
-    expect((await api().get('/api/nova-poshta/account').set(other).expect(200)).body.connected).toBe(false);
-    for (const path of [t.url, `${t.url}/label`]) await api().get(path).set(other).expect(404);
-    await api().delete(t.url).set(other).expect(404);
+    expect(JSON.stringify([res.body, saved.body, list.body])).not.toMatch(new RegExp(`${KEY}|apiKey`));
+
+    // Another organization sees and reaches nothing of this.
+    const u = await setup();
+    expect((await api().get(SENDERS).set(u.h).expect(200)).body).toHaveLength(1);
+    await api().patch(one).set(u.h).send({ name: 'x' }).expect(404);
+    await api().put(`${one}/key`).set(u.h).send({ apiKey: KEY }).expect(404);
+    await api().get(`${one}/people`).set(u.h).expect(404);
+    await api().delete(one).set(u.h).expect(404);
+    await api().post(SENDERS).set(u.h).send({ keyOf: res.body.id }).expect(404);
+    await api().patch(`/api/shops/${u.shopId}`).set(u.h).send({ postSenderId: res.body.id }).expect(400);
+    await api().post(u.url).set(u.h).send({ ...u.body, senderId: res.body.id }).expect(404);
+    for (const path of [t.url, `${t.url}/label`]) await api().get(path).set(u.h).expect(404);
+    await api().delete(t.url).set(u.h).expect(404);
+    expect(np.of('InternetDocument.save')).toHaveLength(0);
+  });
+
+  it('a shop uses its own sender or the common one, and a parcel may go from another', async () => {
+    const t = await setup();
+    const second = await t.addSender({ apiKey: KEY2, name: 'Другий ФОП' });
+    expect(second).toMatchObject({ name: 'Другий ФОП', isDefault: false });
+    const draft = async () => (await api().get(t.url).set(t.h).expect(200)).body;
+    expect((await draft()).senderId).toBe(t.senderId);
+    await api().patch(`/api/shops/${t.shopId}`).set(t.h).send({ postSenderId: second.id }).expect(200);
+    expect(await draft()).toMatchObject({ senderId: second.id });
+
+    await api().post(t.url).set(t.h).send({ ...t.body, senderId: second.id }).expect(201);
+    expect(np.of('InternetDocument.save')[0]!.key).toBe(KEY2);
+    expect((await api().get(`/api/orders/${t.order.id}`).set(t.h).expect(200)).body.waybill).toMatchObject({ senderName: 'Другий ФОП' });
+    // The shop has moved on, the waybill still belongs to the account it was made in.
+    await api().patch(`/api/shops/${t.shopId}`).set(t.h).send({ postSenderId: null }).expect(200);
+    await api().get(`${t.url}/label`).set(t.h).expect(200);
+    await api().delete(t.url).set(t.h).expect(204);
+    expect([np.of('label')[0]!.key, np.of('InternetDocument.delete')[0]!.key]).toEqual([KEY2, KEY2]);
+  });
+
+  it('finds the sticker in whichever account has the parcel', async () => {
+    const t = await setup();
+    await t.addSender({ keyOf: t.senderId });
+    await t.addSender({ apiKey: KEY2 });
+    await api().post(`/api/orders/${t.order.id}/tracking`).set(t.h).send({ trackingNumber: '20451616000009' }).expect(201);
+    np.labelKey = KEY2;
+    await api().get(`${t.url}/label`).set(t.h).expect(200);
+    expect(np.of('label').map((c) => c.key)).toEqual([KEY, KEY2]);
+  });
+
+  it('one key serves several branches and is replaced in all of them; there is always a common sender', async () => {
+    const t = await setup();
+    const same = await t.addSender({ keyOf: t.senderId, name: 'Постачальник' });
+    const other = await t.addSender({ apiKey: 'ef'.repeat(16) });
+    await api().put(`${SENDERS}/${same.id}/key`).set(t.h).send({ apiKey: KEY2 }).expect(200);
+    np.calls = [];
+    for (const id of [t.senderId, same.id, other.id]) await api().get(`${SENDERS}/${id}/people`).set(t.h).expect(200);
+    expect(np.of('Counterparty.getCounterparties').map((c) => c.key)).toEqual([KEY2, KEY2, 'ef'.repeat(16)]);
+
+    const common = async () => (await api().get(SENDERS).set(t.h).expect(200)).body.filter((s: { isDefault: boolean }) => s.isDefault).map((s: { id: string }) => s.id);
+    await api().patch(`${SENDERS}/${other.id}`).set(t.h).send({ isDefault: true }).expect(200);
+    expect(await common()).toEqual([other.id]);
+    await api().patch(`/api/shops/${t.shopId}`).set(t.h).send({ postSenderId: other.id }).expect(200);
+    await api().delete(`${SENDERS}/${other.id}`).set(t.h).expect(204);
+    expect(await common()).toEqual([t.senderId]);
+    expect((await api().get(`/api/shops/${t.shopId}`).set(t.h).expect(200)).body.postSenderId).toBeNull();
   });
 });
 
@@ -85,7 +149,7 @@ describe('Waybills', () => {
     const t = await setup();
     const tracking = vi.spyOn(prom, 'pushTracking').mockClear();
     const draft = (await api().get(t.url).set(t.h).expect(200)).body;
-    expect(draft).toMatchObject({ warehouse: { ref: BRANCH, name: 'Дніпро, Відділення №77' }, weightGrams: 1000 });
+    expect(draft).toMatchObject({ warehouse: { ref: BRANCH, name: 'Дніпро, Відділення №77' }, senderId: t.senderId });
     expect(draft.cod).toBe(draft.declared);
     expect(draft.cod).toBeGreaterThan(0);
     expect((await api().post(`${t.url}/price`).set(t.h).send(t.body).expect(200)).body).toEqual({ delivery: 9700, codFee: 4798 });

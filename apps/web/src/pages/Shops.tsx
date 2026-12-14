@@ -4,6 +4,7 @@ import { CheckCircle2, KeyRound, Lock, LockOpen, Pause, Pencil, Play, Plus, Refr
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { HelpButton, Hint } from '../components/Hint';
+import { SenderDialog, senderLabel, useSenders } from '../components/PostSender';
 import { Badge, Empty, ErrorNote, Field, Loading, MarketplaceLogo, Modal, PageHeader, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -62,6 +63,7 @@ function shopHelp(shop: Shop) {
       ? `Дозволити CRM міняти на ${mp} ціни, залишки, статуси й ТТН.`
       : `Заборонити CRM будь-що міняти на ${mp}, крім відповідей у чатах.`,
     preset: `Правило, за яким CRM рахує ціну для цього магазину з ціни каталогу. Наприклад, «+10% і комісія зверху». Сам вибір нічого не міняє на ${mp}.`,
+    sender: `Від кого їдуть посилки цього магазину: який ключ Нової Пошти й відділення. «Загальний» один на всі магазини, його видно в «Налаштуваннях».`,
     done: `Нова Пошта каже, що посилку забрали, і CRM ставить замовленню «Виконано» на ${mp}.${shop.writeLocked ? ' Щоб увімкнути, спершу відкрийте магазин для змін.' : ''}`,
     stock: `Після кожного оновлення замовлень CRM сама ставить на ${mp} кількість із вашого складу. Ціни не змінює.${shop.writeLocked ? ' Щоб увімкнути, спершу відкрийте магазин для змін.' : ''}`,
   };
@@ -202,10 +204,13 @@ function ShopSelling({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const [askingDone, setAskingDone] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const senders = useSenders();
+  const common = senders.data?.find((s) => s.isDefault);
   const presets = useQuery({ queryKey: ['pricing', 'presets'], queryFn: () => api<PricePreset[]>('/pricing/presets') });
   const plan = useQuery({ queryKey: ['pricing', 'plan', shop.id], queryFn: () => api<Offer[]>('/pricing/plan', { query: { shopId: shop.id } }), enabled: asking });
   const save = useMutation({
-    mutationFn: (body: { presetId?: string | null; autoPushStock?: boolean; autoComplete?: boolean }) => api(`/shops/${shop.id}`, { method: 'PATCH', body }),
+    mutationFn: (body: { presetId?: string | null; autoPushStock?: boolean; autoComplete?: boolean; postSenderId?: string | null }) => api(`/shops/${shop.id}`, { method: 'PATCH', body }),
     onSuccess: () => { onSaved(); setAsking(false); setAskingDone(false); toast('Збережено'); },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
@@ -219,6 +224,16 @@ function ShopSelling({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
           {presets.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
+      <label className="flex items-center gap-2"><Hint text={shopHelp(shop).sender}>Нова Пошта</Hint>
+        {common ? (
+          <select className="input w-56" value={shop.postSenderId ?? ''} disabled={save.isPending} onChange={(e) => (e.target.value === 'new' ? setAdding(true) : save.mutate({ postSenderId: e.target.value || null }))}>
+            <option value="">Загальний: {senderLabel(common)}</option>
+            {senders.data?.map((s) => <option key={s.id} value={s.id}>{senderLabel(s)}</option>)}
+            <option value="new">+ Інший ключ або відділення</option>
+          </select>
+        ) : <button className="btn-secondary" disabled={!senders.data} onClick={() => setAdding(true)}>Підключити</button>}
+      </label>
+      {adding && <SenderDialog onClose={() => setAdding(false)} onSaved={(s) => !s.isDefault && save.mutate({ postSenderId: s.id })} />}
       <Hint text={shopHelp(shop).stock}><label className={clsx('flex items-center gap-2', shop.writeLocked && 'text-slate-400')}><input type="checkbox" checked={shop.autoPushStock} disabled={save.isPending || shop.writeLocked} onChange={() => (shop.autoPushStock ? save.mutate({ autoPushStock: false }) : setAsking(true))} /> Передавати залишки автоматично</label></Hint>
       <Hint text={shopHelp(shop).done}><label className={clsx('flex items-center gap-2', shop.writeLocked && 'text-slate-400')}><input type="checkbox" checked={shop.autoComplete} disabled={save.isPending || shop.writeLocked} onChange={() => (shop.autoComplete ? save.mutate({ autoComplete: false }) : setAskingDone(true))} /> Посилку отримали, замовлення «Виконане»</label></Hint>
       <Modal open={askingDone} onClose={() => setAskingDone(false)} title="Закривати отримані замовлення?" footer={<><button className="btn-secondary" onClick={() => setAskingDone(false)}>Скасувати</button><button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate({ autoComplete: true })}>Увімкнути</button></>}>

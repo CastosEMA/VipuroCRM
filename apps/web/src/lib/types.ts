@@ -51,6 +51,8 @@ export interface Shop extends ShopRef {
   writeLocked: boolean;
   /** Orders become completed once the buyer collects the parcel. */
   autoComplete: boolean;
+  /** null = the common Nova Poshta sender */
+  postSenderId: string | null;
   createdAt: string;
   _count?: { orders: number; conversations: number; listings: number };
   lastRuns?: SyncRun[];
@@ -110,6 +112,7 @@ export interface Waybill {
   /** UNKNOWN: Nova Poshta did not answer, the waybill may exist. */
   state: 'CREATING' | 'CREATED' | 'UNKNOWN';
   number: string | null;
+  senderName: string | null;
   recipientName: string;
   recipientPhone: string;
   address: string;
@@ -121,26 +124,27 @@ export interface Waybill {
   estimatedDate: string | null;
 }
 
-export type PostAccount =
-  | { connected: false; ready: false }
-  | {
-      connected: true;
-      /** The sender and the branch are chosen: waybills can be made. */
-      ready: boolean;
-      contactRef: string | null;
-      contactName: string | null;
-      cityName: string | null;
-      warehouseRef: string | null;
-      warehouseName: string | null;
-      codMode: 'TRANSFER' | 'CONTROL';
-      senderPays: boolean;
-      weightGrams: number;
-      lengthCm: number;
-      widthCm: number;
-      heightCm: number;
-      description: string | null;
-      updatedAt: string;
-    };
+export interface PostSender {
+  id: string;
+  name: string;
+  /** The common one: for shops without their own. */
+  isDefault: boolean;
+  /** The person and the branch are chosen: waybills can be made. */
+  ready: boolean;
+  contactRef: string | null;
+  contactName: string | null;
+  cityName: string | null;
+  warehouseRef: string | null;
+  warehouseName: string | null;
+  codMode: 'TRANSFER' | 'CONTROL';
+  senderPays: boolean;
+  weightGrams: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+  description: string | null;
+  updatedAt: string;
+}
 
 export interface OrderDetail extends Omit<OrderRow, '_count' | 'items'> {
   subtotal: number;

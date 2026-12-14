@@ -40,7 +40,7 @@ export function OrderPage() {
     onSuccess: (d) => {
       onDone(d);
       setTtn('');
-      toast('ТТН збережено і передано в маркетплейс');
+      toast(d.shop.writeLocked ? 'ТТН збережено в CRM' : 'ТТН збережено і передано в маркетплейс');
     },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
@@ -187,12 +187,12 @@ export function OrderPage() {
             </div>
             <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 empty:hidden">
               <WaybillBlock order={o} />
-              {!o.shop.writeLocked && <Field label={o.trackingNumber ? 'Змінити ТТН' : 'Вписати готову ТТН'}>
+              <Field label={o.trackingNumber ? 'Змінити ТТН' : 'Вписати готову ТТН'} hint={o.shop.writeLocked ? 'Магазин закрито від змін, тому номер збережеться лише в CRM.' : undefined}>
                 <div className="flex gap-2">
                   <input className="input" value={ttn} onChange={(e) => setTtn(e.target.value)} placeholder="20450000000000" />
                   <button className="btn-secondary" disabled={ttn.trim().length < 6 || tracking.isPending} onClick={() => tracking.mutate()}>Зберегти</button>
                 </div>
-              </Field>}
+              </Field>
             </div>
           </div>
         </div>
@@ -222,7 +222,7 @@ function EventText({ e }: { e: OrderEvent }) {
     case 'PAYMENT_CHANGED':
       return <>Оплата: <b>{d.to}</b></>;
     case 'TRACKING_SET':
-      return d.removed ? <>ТТН видалено: <b>{d.removed}</b></> : <>{d.source === 'waybill' ? 'Створено ТТН' : 'ТТН'}: <b>{d.trackingNumber}</b></>;
+      return d.removed ? <>ТТН видалено: <b>{d.removed}</b></> : <>{d.source === 'waybill' ? 'Створено ТТН' : 'ТТН'}: <b>{d.trackingNumber}</b>{d.local ? ' (лише в CRM)' : ''}</>;
     case 'NOTE':
       return <span className="whitespace-pre-wrap">{d.text}</span>;
     case 'ASSIGNED':

@@ -20,6 +20,8 @@ const updateShop = z.object({
   autoPushStock: z.boolean().optional(),
   writeLocked: z.boolean().optional(),
   autoComplete: z.boolean().optional(),
+  /** null = the common sender */
+  postSenderId: z.uuid().nullable().optional(),
 });
 const syncNow = z.object({ kinds: z.array(z.enum(['ORDERS', 'CONVERSATIONS', 'LISTINGS'])).min(1).optional() }).default({});
 

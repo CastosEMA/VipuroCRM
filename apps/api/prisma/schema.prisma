@@ -67,7 +67,7 @@ model Organization {
   conversations Conversation[]
   auditLogs     AuditLog[]
   matchVerdicts MatchVerdict[]
-  postAccount   PostAccount?
+  postSenders   PostSender[]
   waybills      Waybill[]
   /// Takes part in the common base of matched titles: gives its decisions and uses those of others.
   shareMatches  Boolean        @default(false)
@@ -200,6 +200,9 @@ model Shop {
   autoComplete         Boolean      @default(false)
   /// Only parcels collected after this moment count, so switching it on never sweeps through old orders.
   autoCompleteSince    DateTime?
+  /// Whose Nova Poshta parcels of this shop go from; empty = the common sender.
+  postSenderId         String?      @db.Uuid
+  postSender           PostSender?  @relation(fields: [postSenderId], references: [id], onDelete: SetNull)
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -593,9 +596,14 @@ enum CodMode {
   CONTROL
 }
 
-/// The seller's Nova Poshta account: the key, who sends and from where, and what a usual parcel looks like.
-model PostAccount {
-  organizationId  String       @id @db.Uuid
+/// Who parcels are sent from at Nova Poshta: the key, the person, the branch, and what a usual parcel looks like.
+/// Several may share one key (the same account, different branches).
+model PostSender {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  organizationId  String       @db.Uuid
+  name            String
+  /// The common one: for shops without their own.
+  isDefault       Boolean      @default(false)
   /// Never returned by the API.
   apiKeyEncrypted String
   senderRef       String?
@@ -615,8 +623,13 @@ model PostAccount {
   heightCm        Int          @default(10)
   /// What to write as the contents; empty = the product's name.
   description     String?
+  createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shops           Shop[]
+  waybills        Waybill[]
+
+  @@index([organizationId])
 }
 
 enum WaybillState {
@@ -636,6 +649,9 @@ model Waybill {
   /// Nova Poshta's id of the document, needed to delete it.
   documentRef    String?
   number         String?
+  /// Whose account it was made in; the name stays when the sender is removed.
+  postSenderId   String?      @db.Uuid
+  senderName     String?
   recipientName  String
   recipientPhone String
   address        String
@@ -650,6 +666,7 @@ model Waybill {
   createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  postSender     PostSender?  @relation(fields: [postSenderId], references: [id], onDelete: SetNull)
 
   @@index([organizationId])
 }

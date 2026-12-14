@@ -170,9 +170,10 @@ export class OrdersService {
     const order = await this.findOwned(auth.organizationId, id);
     const { shop, adapter, creds } = await this.shops.forShop(auth.organizationId, order.shopId);
     const provider = input.provider ?? order.deliveryProvider ?? null;
-    if (adapter.capabilities.tracking) {
+    // A locked shop gets nothing: the number stays here, for the parcel's status and the sticker.
+    const local = shop.writeLocked;
+    if (adapter.capabilities.tracking && !local) {
       try {
-        assertWritable(shop);
         await adapter.pushTracking(creds, order.externalId, input.trackingNumber, provider);
       } catch (err) {
         throw await this.marketplaceFailure(err, order.shopId);
@@ -180,7 +181,7 @@ export class OrdersService {
     }
     await this.prisma.$transaction([
       this.prisma.order.update({ where: { id }, data: { trackingNumber: input.trackingNumber, deliveryProvider: provider } }),
-      this.prisma.orderEvent.create({ data: { orderId: id, userId: auth.userId, type: 'TRACKING_SET', data: { trackingNumber: input.trackingNumber, provider } } }),
+      this.prisma.orderEvent.create({ data: { orderId: id, userId: auth.userId, type: 'TRACKING_SET', data: { trackingNumber: input.trackingNumber, provider, ...(local ? { local } : {}) } } }),
     ]);
     return this.get(auth.organizationId, id);
   }

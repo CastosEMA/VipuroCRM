@@ -7,7 +7,7 @@ import { ZodPipe } from '../common/zod.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { NovaPoshtaApi } from './nova-poshta.api.js';
 import { ParcelTracker } from './parcel-tracker.js';
-import { PostAccountService } from './post-account.service.js';
+import { PostSendersService } from './post-senders.service.js';
 import { WaybillsService } from './waybills.service.js';
 
 const ref = z.string().regex(/^[0-9a-f-]{36}$/i, 'Виберіть зі списку');
@@ -15,9 +15,16 @@ const size = z.number().int().min(1).max(300);
 const weightGrams = z.number().int().min(100).max(30_000);
 const contents = z.string().trim().min(3).max(100);
 
-const keyBody = z.object({ apiKey: z.string().trim().regex(/^[0-9a-f]{32}$/i, 'Ключ Нової Пошти має 32 символи') });
+const apiKey = z.string().trim().regex(/^[0-9a-f]{32}$/i, 'Ключ Нової Пошти має 32 символи');
+const title = z.string().trim().min(1).max(60);
+const keyBody = z.object({ apiKey });
+const createBody = z
+  .object({ apiKey: apiKey.optional(), keyOf: z.uuid().optional(), name: title.optional() })
+  .refine((v) => Boolean(v.apiKey) !== Boolean(v.keyOf), 'Потрібен ключ Нової Пошти');
 const settingsBody = z
   .object({
+    name: title,
+    isDefault: z.literal(true),
     senderRef: ref,
     contactRef: ref,
     warehouseRef: ref,
@@ -34,6 +41,7 @@ const cityQuery = z.object({ q: z.string().trim().min(2).max(60) });
 const warehouseQuery = z.object({ cityRef: ref, q: z.string().trim().max(60).optional() });
 
 const parcelBody = z.object({
+  senderId: z.uuid(),
   warehouseRef: ref,
   senderPays: z.boolean(),
   declared: z.number().int().min(100).max(100_000_000),
@@ -57,46 +65,53 @@ const waybillBody = parcelBody.extend({
 
 @Controller('nova-poshta')
 export class NovaPoshtaController {
-  constructor(private readonly accounts: PostAccountService) {}
-
-  @Get('account')
-  account(@Auth() auth: AuthContext) {
-    return this.accounts.get(auth.organizationId);
-  }
-
-  @Put('account')
-  @RequireRole('ADMIN')
-  connect(@Auth() auth: AuthContext, @Body(new ZodPipe(keyBody)) body: z.infer<typeof keyBody>) {
-    return this.accounts.connect(auth, body.apiKey);
-  }
-
-  @Patch('account')
-  @RequireRole('ADMIN')
-  update(@Auth() auth: AuthContext, @Body(new ZodPipe(settingsBody)) body: z.infer<typeof settingsBody>) {
-    return this.accounts.update(auth, body);
-  }
-
-  @Delete('account')
-  @RequireRole('ADMIN')
-  @HttpCode(204)
-  async disconnect(@Auth() auth: AuthContext) {
-    await this.accounts.disconnect(auth);
-  }
+  constructor(private readonly senders: PostSendersService) {}
 
   @Get('senders')
+  list(@Auth() auth: AuthContext) {
+    return this.senders.list(auth.organizationId);
+  }
+
+  @Post('senders')
   @RequireRole('ADMIN')
-  senders(@Auth() auth: AuthContext) {
-    return this.accounts.listSenders(auth.organizationId);
+  create(@Auth() auth: AuthContext, @Body(new ZodPipe(createBody)) body: z.infer<typeof createBody>) {
+    return this.senders.create(auth, body);
+  }
+
+  @Patch('senders/:id')
+  @RequireRole('ADMIN')
+  update(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(settingsBody)) body: z.infer<typeof settingsBody>) {
+    return this.senders.update(auth, id, body);
+  }
+
+  @Put('senders/:id/key')
+  @RequireRole('ADMIN')
+  replaceKey(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(keyBody)) body: z.infer<typeof keyBody>) {
+    return this.senders.replaceKey(auth, id, body.apiKey);
+  }
+
+  @Delete('senders/:id')
+  @RequireRole('ADMIN')
+  @HttpCode(204)
+  async remove(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    await this.senders.remove(auth, id);
+  }
+
+  /** Who may send from this account. */
+  @Get('senders/:id/people')
+  @RequireRole('ADMIN')
+  people(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.senders.people(auth.organizationId, id);
   }
 
   @Get('cities')
   cities(@Query(new ZodPipe(cityQuery)) q: z.infer<typeof cityQuery>) {
-    return this.accounts.cities(q.q);
+    return this.senders.cities(q.q);
   }
 
   @Get('warehouses')
   warehouses(@Query(new ZodPipe(warehouseQuery)) q: z.infer<typeof warehouseQuery>) {
-    return this.accounts.warehouses(q.cityRef, q.q ?? '');
+    return this.senders.warehouses(q.cityRef, q.q ?? '');
   }
 }
 
@@ -137,6 +152,6 @@ export class WaybillsController {
 @Module({
   imports: [OrdersModule],
   controllers: [NovaPoshtaController, WaybillsController],
-  providers: [NovaPoshtaApi, PostAccountService, WaybillsService, ParcelTracker],
+  providers: [NovaPoshtaApi, PostSendersService, WaybillsService, ParcelTracker],
 })
 export class NovaPoshtaModule {}

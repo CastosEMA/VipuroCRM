@@ -8,13 +8,14 @@ import type { OrderStatus } from '../generated/prisma/enums.js';
 import { ShopCredentialsService } from '../shops/shop-credentials.service.js';
 import { NovaPoshtaApi, NovaPoshtaError, type NpWarehouse } from './nova-poshta.api.js';
 import { isNpNumber, kyivDate, paysOnDelivery, recipientOf } from './nova-poshta.rules.js';
-import { npFailure, PostAccountService } from './post-account.service.js';
+import { npFailure, PostSendersService } from './post-senders.service.js';
 
 const SENDABLE: readonly OrderStatus[] = ['NEW', 'CONFIRMED', 'PAID', 'SHIPPED'];
 /** A claim this old belongs to a request that died half way. */
 const STALE_MS = 3 * 60_000;
 
 export interface ParcelInput {
+  senderId: string;
   warehouseRef: string;
   senderPays: boolean;
   /** Minor units. */
@@ -33,7 +34,7 @@ export interface WaybillInput extends ParcelInput {
   description: string;
 }
 
-type Account = Awaited<ReturnType<PostAccountService['withKey']>>;
+type Sender = Awaited<ReturnType<PostSendersService['withKey']>>;
 interface SavedDocument {
   Ref: string;
   IntDocNumber: string;
@@ -50,7 +51,7 @@ export class WaybillsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly accounts: PostAccountService,
+    private readonly senders: PostSendersService,
     private readonly api: NovaPoshtaApi,
     private readonly shops: ShopCredentialsService,
     private readonly audit: AuditService,
@@ -59,33 +60,30 @@ export class WaybillsService {
   /** The form filled in from the order; the seller checks it and sends. */
   async draft(organizationId: string, orderId: string) {
     const order = await this.order(organizationId, orderId, true);
-    const account = await this.accounts.get(organizationId);
-    if (!account.connected) throw new BadRequestException('Спершу підключіть Нову Пошту в «Налаштуваннях».');
+    const current = await this.senders.forShop(organizationId, order.shopId);
+    if (!current) throw new BadRequestException('Спершу підключіть Нову Пошту.');
     const { warehouseRef, ...person } = recipientOf(order);
-    const w = warehouseRef ? await this.accounts.warehouse(warehouseRef).catch(() => null) : null;
+    const w = warehouseRef ? await this.senders.warehouse(warehouseRef).catch(() => null) : null;
     const goods = Math.min(order.subtotal, order.total);
     return {
       ...person,
+      senderId: current.id,
       warehouse: w && { ref: w.Ref, name: `${w.CityDescription}, ${w.Description}` },
       /** As the marketplace wrote it, to compare with. */
       address: order.deliveryAddress,
       declared: goods,
       cod: paysOnDelivery(order) ? goods : 0,
-      senderPays: account.senderPays,
-      weightGrams: account.weightGrams,
-      lengthCm: account.lengthCm,
-      widthCm: account.widthCm,
-      heightCm: account.heightCm,
-      description: account.description || order.items[0]?.name.slice(0, 50).trim() || 'Товар',
+      /** Unless the sender has a text of their own. */
+      contents: order.items[0]?.name.slice(0, 50).trim() || 'Товар',
     };
   }
 
   async price(organizationId: string, orderId: string, input: ParcelInput) {
     await this.order(organizationId, orderId);
-    const account = await this.accounts.withKey(organizationId);
+    const sender = await this.senders.withKey(organizationId, input.senderId);
     const w = await this.destination(input.warehouseRef);
     try {
-      return await this.quote(account, w, input);
+      return await this.quote(sender, w, input);
     } catch (err) {
       throw npFailure(err);
     }
@@ -95,17 +93,17 @@ export class WaybillsService {
     const order = await this.order(auth.organizationId, orderId);
     if (!SENDABLE.includes(order.status)) throw new BadRequestException('Для цього замовлення ТТН уже не потрібна.');
     if (order.trackingNumber) throw new BadRequestException(`У замовленні вже є ТТН ${order.trackingNumber}.`);
-    const account = await this.accounts.withKey(auth.organizationId);
-    if (!account.senderRef || !account.contactRef || !account.contactPhone || !account.cityRef || !account.warehouseRef) {
-      throw new BadRequestException('У «Налаштуваннях» виберіть, хто відправляє і з якого відділення.');
+    const sender = await this.senders.withKey(auth.organizationId, input.senderId);
+    if (!sender.senderRef || !sender.contactRef || !sender.contactPhone || !sender.cityRef || !sender.warehouseRef) {
+      throw new BadRequestException(`Для відправника «${sender.name}» виберіть людину й відділення.`);
     }
     const w = await this.destination(input.warehouseRef);
-    const claim = await this.claim(auth, orderId, input, w);
+    const claim = await this.claim(auth, orderId, input, w, sender);
 
     let saved: SavedDocument;
     let saving = false;
     try {
-      const [recipient] = await this.api.call<{ Ref: string; ContactPerson?: { data?: { Ref: string }[] } }>(account.apiKey, 'Counterparty', 'save', {
+      const [recipient] = await this.api.call<{ Ref: string; ContactPerson?: { data?: { Ref: string }[] } }>(sender.apiKey, 'Counterparty', 'save', {
         CounterpartyProperty: 'Recipient',
         CounterpartyType: 'PrivatePerson',
         FirstName: input.firstName,
@@ -118,26 +116,26 @@ export class WaybillsService {
       if (!recipient || !contactRef) throw new NovaPoshtaError('Нова Пошта не прийняла отримувача. Перевірте ім’я та телефон.', true);
       saving = true;
       const [doc] = await this.api.call<SavedDocument>(
-        account.apiKey,
+        sender.apiKey,
         'InternetDocument',
         'save',
         {
-          ...this.parcel(account, w, input),
+          ...this.parcel(sender, w, input),
           PayerType: input.senderPays ? 'Sender' : 'Recipient',
           PaymentMethod: 'Cash',
           DateTime: kyivDate(new Date()),
           Description: input.description,
-          Sender: account.senderRef,
-          ContactSender: account.contactRef,
-          SendersPhone: account.contactPhone,
-          SenderAddress: account.warehouseRef,
+          Sender: sender.senderRef,
+          ContactSender: sender.contactRef,
+          SendersPhone: sender.contactPhone,
+          SenderAddress: sender.warehouseRef,
           Recipient: recipient.Ref,
           ContactRecipient: contactRef,
           RecipientsPhone: input.phone,
           RecipientAddress: w.Ref,
           // So that the order can be found in the Nova Poshta cabinet too.
           InfoRegClientBarcodes: order.number,
-          ...this.cod(account, input.cod),
+          ...this.cod(sender, input.cod),
         },
         { write: true },
       );
@@ -170,7 +168,7 @@ export class WaybillsService {
     }
     // Nice to know, not worth failing for.
     if (input.cod > 0) {
-      const codFee = await this.quote(account, w, input).then((q) => q.codFee, () => null);
+      const codFee = await this.quote(sender, w, input).then((q) => q.codFee, () => null);
       if (codFee !== null) await this.prisma.waybill.updateMany({ where: { id: claim.id }, data: { codFee } });
     }
     return { number, warning: await this.tellMarketplace(auth.organizationId, order, number) };
@@ -183,7 +181,8 @@ export class WaybillsService {
     if (!waybill) throw new NotFoundException('Накладну не знайдено');
     if (waybill.state === 'CREATING' && Date.now() - waybill.createdAt.getTime() < STALE_MS) throw new ConflictException('ТТН ще створюється. Зачекайте хвилину.');
     if (waybill.documentRef) {
-      const { apiKey } = await this.accounts.withKey(auth.organizationId);
+      if (!waybill.postSenderId) throw new BadRequestException('Відправника цієї ТТН уже прибрано з CRM. Видаліть її в кабінеті Нової Пошти.');
+      const { apiKey } = await this.senders.withKey(auth.organizationId, waybill.postSenderId);
       try {
         await this.api.call(apiKey, 'InternetDocument', 'delete', { DocumentRefs: [waybill.documentRef] }, { write: true });
       } catch (err) {
@@ -198,25 +197,34 @@ export class WaybillsService {
     });
   }
 
-  /** Works for any parcel of the connected Nova Poshta account, also for one made elsewhere. */
+  /** Works for any parcel of the connected Nova Poshta accounts, also for one made elsewhere. */
   async label(organizationId: string, orderId: string) {
-    const { trackingNumber } = await this.order(organizationId, orderId);
+    const { trackingNumber, shopId } = await this.order(organizationId, orderId);
     if (!isNpNumber(trackingNumber)) throw new BadRequestException('У замовленні немає ТТН Нової Пошти.');
-    const { apiKey } = await this.accounts.withKey(organizationId);
-    try {
-      return { number: trackingNumber, pdf: await this.api.label(apiKey, trackingNumber) };
-    } catch (err) {
-      throw npFailure(err);
+    const waybill = await this.prisma.waybill.findFirst({ where: { orderId, number: trackingNumber }, select: { postSenderId: true } });
+    const current = await this.senders.forShop(organizationId, shopId);
+    let failure: unknown = new BadRequestException('Спершу підключіть Нову Пошту.');
+    // Whose parcel it is cannot be asked, but only its own account gives the sticker.
+    for (const apiKey of await this.senders.keys(organizationId, [waybill?.postSenderId, current?.id])) {
+      try {
+        return { number: trackingNumber, pdf: await this.api.label(apiKey, trackingNumber) };
+      } catch (err) {
+        failure = err;
+        if (!(err instanceof NovaPoshtaError && err.refused)) break;
+      }
     }
+    throw npFailure(failure);
   }
 
   /** Taken before the request: two clicks or two people never make two waybills. */
-  private async claim(auth: AuthContext, orderId: string, input: WaybillInput, w: NpWarehouse) {
+  private async claim(auth: AuthContext, orderId: string, input: WaybillInput, w: NpWarehouse, sender: Sender) {
     try {
       return await this.prisma.waybill.create({
         data: {
           organizationId: auth.organizationId,
           orderId,
+          postSenderId: sender.id,
+          senderName: sender.name,
           recipientName: [input.lastName, input.firstName, input.middleName].filter(Boolean).join(' '),
           recipientPhone: input.phone,
           address: `${w.CityDescription}, ${w.Description}`,
@@ -246,16 +254,16 @@ export class WaybillsService {
     }
   }
 
-  private cod(account: Account, cod: number) {
+  private cod(sender: Sender, cod: number) {
     if (cod <= 0) return {};
-    if (account.codMode === 'CONTROL') return { AfterpaymentOnGoodsCost: uah(cod) };
+    if (sender.codMode === 'CONTROL') return { AfterpaymentOnGoodsCost: uah(cod) };
     return { BackwardDeliveryData: [{ PayerType: 'Recipient', CargoType: 'Money', RedeliveryString: uah(cod) }] };
   }
 
-  private parcel(account: Account, w: NpWarehouse, p: ParcelInput) {
+  private parcel(sender: Sender, w: NpWarehouse, p: ParcelInput) {
     const weight = String(p.weightGrams / 1000);
     return {
-      CitySender: account.cityRef,
+      CitySender: sender.cityRef,
       CityRecipient: w.CityRef,
       ServiceType: w.CategoryOfWarehouse === 'Postomat' ? 'WarehousePostomat' : 'WarehouseWarehouse',
       CargoType: 'Parcel',
@@ -266,17 +274,17 @@ export class WaybillsService {
     };
   }
 
-  private async quote(account: Account, w: NpWarehouse, p: ParcelInput) {
-    const transfer = p.cod > 0 && account.codMode === 'TRANSFER';
-    const [q] = await this.api.call<{ Cost?: number | string; CostRedelivery?: number | string }>(account.apiKey, 'InternetDocument', 'getDocumentPrice', {
-      ...this.parcel(account, w, p),
+  private async quote(sender: Sender, w: NpWarehouse, p: ParcelInput) {
+    const transfer = p.cod > 0 && sender.codMode === 'TRANSFER';
+    const [q] = await this.api.call<{ Cost?: number | string; CostRedelivery?: number | string }>(sender.apiKey, 'InternetDocument', 'getDocumentPrice', {
+      ...this.parcel(sender, w, p),
       ...(transfer ? { RedeliveryCalculate: { CargoType: 'Money', Amount: uah(p.cod) } } : {}),
     });
     return { delivery: q?.Cost == null ? null : toMinor(Number(q.Cost)), codFee: transfer && q?.CostRedelivery ? toMinor(Number(q.CostRedelivery)) : null };
   }
 
   private async destination(ref: string) {
-    const w = await this.accounts.warehouse(ref);
+    const w = await this.senders.warehouse(ref);
     if (!w) throw new BadRequestException('Нова Пошта не знає такого відділення. Виберіть інше.');
     return w;
   }

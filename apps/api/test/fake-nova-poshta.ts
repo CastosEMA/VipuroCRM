@@ -10,6 +10,8 @@ export class FakeNovaPoshtaApi extends NovaPoshtaApi {
   statuses: NpStatus[] = [];
   /** What the next save of a waybill runs into. */
   saveError: Error | null = null;
+  /** The only key whose account has the parcel; empty = any. */
+  labelKey = '';
 
   of = (method: string) => this.calls.filter((c) => c.method === method);
 
@@ -50,6 +52,7 @@ export class FakeNovaPoshtaApi extends NovaPoshtaApi {
 
   override async label(key: string, number: string) {
     this.calls.push({ key, method: 'label', props: { number } });
+    if (this.labelKey && key !== this.labelKey) throw new NovaPoshtaError('чужа ТТН', true);
     return Buffer.from('%PDF-1.4 fake');
   }
 }
