@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { PAYMENT_LABEL, fmtDayTitle, fmtMoney, fmtPhone, fmtTime } from '../lib/format';
 import type { OrderRow } from '../lib/types';
 import { BuyerTag } from './BuyerHistory';
-import { Tracking } from './Carrier';
+import { ParcelState, Tracking } from './Carrier';
 import { MarketplaceLogo, StatusBadge, Thumb } from './ui';
 
 /** Orders on a phone: separate cards under the day they came in. */
@@ -39,7 +39,7 @@ function OrderCard({ order: o }: { order: OrderRow }) {
       <div className="mt-3 space-y-2">
         {o.items.map((i) => (
           <div key={i.id} className="flex items-center gap-3">
-            <Thumb src={i.imageUrl} className={o.items.length > 1 ? 'size-11' : 'size-14'} />
+            <Thumb src={i.imageUrl} className={o.items.length > 1 ? 'size-16' : 'size-20'} />
             <div className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug break-words">{i.name}</div>
             {i.quantity > 1 && <div className="shrink-0 rounded-md bg-slate-900 px-1.5 py-0.5 text-xs font-semibold text-white">{i.quantity} шт</div>}
           </div>
@@ -59,6 +59,7 @@ function OrderCard({ order: o }: { order: OrderRow }) {
       </div>
       <BuyerTag order={o} />
       <Tracking order={o} className="mt-2 text-xs text-slate-600" />
+      <ParcelState order={o} className="mt-0.5 text-xs" />
     </Link>
   );
 }

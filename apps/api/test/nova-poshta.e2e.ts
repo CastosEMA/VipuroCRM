@@ -1,0 +1,246 @@
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import type { PrismaService } from '../src/database/prisma.service.js';
+import { MarketplaceError } from '../src/marketplaces/marketplace.types.js';
+import { mapPromOrder } from '../src/marketplaces/prom/prom.mapper.js';
+import { promOrder } from '../src/marketplaces/prom/prom.spec.js';
+import { NovaPoshtaError } from '../src/nova-poshta/nova-poshta.api.js';
+import { ParcelTracker } from '../src/nova-poshta/parcel-tracker.js';
+import { SyncRunner } from '../src/sync/sync-runner.service.js';
+import { createTestApp, registerOrg } from './app.js';
+import { BRANCH, type FakeNovaPoshtaApi, LOCKER } from './fake-nova-poshta.js';
+import type { FakePromAdapter } from './fake-prom.js';
+
+let app: INestApplication;
+let prisma: PrismaService;
+let prom: FakePromAdapter;
+let np: FakeNovaPoshtaApi;
+let tracker: ParcelTracker;
+const api = () => request(app.getHttpServer());
+const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+const KEY = 'ab'.repeat(16);
+let seq = 5000;
+
+beforeAll(async () => {
+  ({ app, prisma, fake: prom, np } = await createTestApp());
+  tracker = app.get(ParcelTracker);
+});
+afterAll(async () => app?.close());
+beforeEach(async () => {
+  np.calls = [];
+  np.statuses = [];
+  np.saveError = null;
+  prom.pushed = [];
+  prom.failPush = false;
+  // The tracker goes through every shop there is.
+  await prisma.order.deleteMany();
+});
+
+async function setup(opts: { connect?: boolean; unlocked?: boolean } = {}) {
+  const h = auth((await registerOrg(app)).token);
+  const shopId = (await api().post('/api/shops').set(h).send({ marketplace: 'PROM', name: 'Live', credentials: { apiToken: 'x'.repeat(40) } }).expect(201)).body.id as string;
+  const raw = promOrder({ id: ++seq, date_created: new Date().toISOString() });
+  raw.delivery_provider_data = { provider: 'nova_poshta', type: 'W2W', sender_warehouse_id: null, recipient_warehouse_id: BRANCH, declaration_number: null };
+  raw.payment_option = { id: 1, name: 'Наложенный платеж' };
+  raw.payment_data = null;
+  prom.orders = [mapPromOrder(raw)];
+  await app.get(SyncRunner).run(shopId, 'ORDERS', { manual: true });
+  const order = await prisma.order.findFirstOrThrow({ where: { shopId } });
+  if (opts.unlocked) await api().patch(`/api/shops/${shopId}`).set(h).send({ writeLocked: false }).expect(200);
+  if (opts.connect !== false) {
+    await api().put('/api/nova-poshta/account').set(h).send({ apiKey: KEY }).expect(200);
+    await api().patch('/api/nova-poshta/account').set(h).send({ warehouseRef: BRANCH }).expect(200);
+  }
+  const url = `/api/orders/${order.id}/waybill`;
+  const body = {
+    warehouseRef: BRANCH, senderPays: false, declared: 139900, cod: 139900, weightGrams: 1500, lengthCm: 30, widthCm: 20, heightCm: 10,
+    lastName: 'Тестовий', firstName: 'Покупець', phone: '050 000 00 02', description: 'Сумка',
+  };
+  const fresh = () => prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+  return { h, shopId, order, url, body, fresh };
+}
+
+describe('Nova Poshta account', () => {
+  it('keeps the key encrypted and never gives it back', async () => {
+    const t = await setup({ connect: false });
+    expect((await api().get('/api/nova-poshta/account').set(t.h).expect(200)).body).toEqual({ connected: false, ready: false });
+    await api().get(t.url).set(t.h).expect(400);
+    await api().put('/api/nova-poshta/account').set(t.h).send({ apiKey: 'bad0'.repeat(8) }).expect(400);
+    const res = await api().put('/api/nova-poshta/account').set(t.h).send({ apiKey: KEY }).expect(200);
+    expect(res.body).toMatchObject({ connected: true, ready: false, contactName: 'Продавець Тест', contactPhone: '380500000001' });
+    expect((await api().patch('/api/nova-poshta/account').set(t.h).send({ warehouseRef: BRANCH, weightGrams: 800 }).expect(200)).body).toMatchObject({ ready: true, cityName: 'Дніпро', weightGrams: 800 });
+    const stored = await prisma.postAccount.findFirstOrThrow({ where: { organizationId: t.order.organizationId } });
+    expect(stored.apiKeyEncrypted).not.toContain(KEY);
+    expect(JSON.stringify(res.body)).not.toMatch(new RegExp(`${KEY}|apiKey`));
+    // Another organization has its own account and no way to this order.
+    const other = auth((await registerOrg(app)).token);
+    expect((await api().get('/api/nova-poshta/account').set(other).expect(200)).body.connected).toBe(false);
+    for (const path of [t.url, `${t.url}/label`]) await api().get(path).set(other).expect(404);
+    await api().delete(t.url).set(other).expect(404);
+  });
+});
+
+describe('Waybills', () => {
+  it('fills the form from the order and creates one waybill, without touching a locked shop', async () => {
+    const t = await setup();
+    const tracking = vi.spyOn(prom, 'pushTracking').mockClear();
+    const draft = (await api().get(t.url).set(t.h).expect(200)).body;
+    expect(draft).toMatchObject({ warehouse: { ref: BRANCH, name: 'Дніпро, Відділення №77' }, weightGrams: 1000 });
+    expect(draft.cod).toBe(draft.declared);
+    expect(draft.cod).toBeGreaterThan(0);
+    expect((await api().post(`${t.url}/price`).set(t.h).send(t.body).expect(200)).body).toEqual({ delivery: 9700, codFee: 4798 });
+
+    const res = await api().post(t.url).set(t.h).send(t.body).expect(201);
+    expect(res.body.warning).toContain('закрито від змін');
+    const [save] = np.of('InternetDocument.save');
+    expect(save!.key).toBe(KEY);
+    expect(save!.props).toMatchObject({
+      ServiceType: 'WarehouseWarehouse', PayerType: 'Recipient', Weight: '1.5', Cost: '1399', SenderAddress: BRANCH, RecipientAddress: BRANCH, RecipientsPhone: '380500000002', InfoRegClientBarcodes: t.order.number,
+      BackwardDeliveryData: [{ PayerType: 'Recipient', CargoType: 'Money', RedeliveryString: '1399' }],
+      OptionsSeat: [{ weight: '1.5', volumetricLength: '30', volumetricWidth: '20', volumetricHeight: '10' }],
+    });
+    const detail = (await api().get(`/api/orders/${t.order.id}`).set(t.h).expect(200)).body;
+    expect(detail).toMatchObject({ trackingNumber: res.body.number, deliveryProvider: 'nova_poshta', waybill: { state: 'CREATED', cod: 139900, codFee: 4798, deliveryCost: 10700 } });
+    expect(tracking).not.toHaveBeenCalled();
+    await api().post(t.url).set(t.h).send(t.body).expect(400);
+    expect(np.of('InternetDocument.save')).toHaveLength(1);
+
+    const label = await api().get(`${t.url}/label`).set(t.h).expect(200);
+    expect(label.headers['content-type']).toContain('application/pdf');
+    expect(np.of('label')[0]!.props).toEqual({ number: res.body.number });
+
+    // The marketplace still knows no number: the next sync must not wipe ours.
+    await app.get(SyncRunner).run(t.shopId, 'ORDERS', { manual: true });
+    expect((await t.fresh()).trackingNumber).toBe(res.body.number);
+
+    await api().delete(t.url).set(t.h).expect(204);
+    expect(np.of('InternetDocument.delete')[0]!.props).toEqual({ DocumentRefs: ['doc-1'] });
+    expect((await t.fresh()).trackingNumber).toBeNull();
+  });
+
+  it('an unlocked shop gets the number; its refusal does not lose the waybill', async () => {
+    const t = await setup({ unlocked: true });
+    const tracking = vi.spyOn(prom, 'pushTracking').mockClear();
+    expect((await api().post(t.url).set(t.h).send({ ...t.body, cod: 0, warehouseRef: LOCKER }).expect(201)).body.warning).toBeNull();
+    expect(tracking).toHaveBeenCalledOnce();
+    const { props } = np.of('InternetDocument.save')[0]!;
+    expect(props.ServiceType).toBe('WarehousePostomat');
+    expect(props).not.toHaveProperty('BackwardDeliveryData');
+
+    const u = await setup({ unlocked: true });
+    tracking.mockRejectedValueOnce(new MarketplaceError('ні', 400));
+    const res = await api().post(u.url).set(u.h).send(u.body).expect(201);
+    expect(res.body.warning).toContain('Маркетплейс не прийняв');
+    expect((await u.fresh()).trackingNumber).toBe(res.body.number);
+  });
+
+  it('two clicks at once make one waybill', async () => {
+    const t = await setup();
+    const codes = (await Promise.all([1, 2, 3].map(() => api().post(t.url).set(t.h).send(t.body)))).map((r) => r.status);
+    expect(codes.filter((c) => c === 201)).toHaveLength(1);
+    expect(np.of('InternetDocument.save')).toHaveLength(1);
+  });
+
+  it('a refusal leaves nothing behind; silence blocks a second waybill until a person has looked', async () => {
+    const t = await setup();
+    np.saveError = new NovaPoshtaError('Нова Пошта відповіла: невірна адреса', true);
+    expect((await api().post(t.url).set(t.h).send(t.body).expect(400)).body.message).toContain('невірна адреса');
+    expect(await prisma.waybill.count({ where: { orderId: t.order.id } })).toBe(0);
+
+    np.saveError = new NovaPoshtaError('timeout', false);
+    expect((await api().post(t.url).set(t.h).send(t.body).expect(502)).body.message).toContain('невідомо');
+    await api().post(t.url).set(t.h).send(t.body).expect(409);
+    await api().delete(t.url).set(t.h).expect(204);
+    await api().post(t.url).set(t.h).send(t.body).expect(201);
+  });
+
+  it('checks what is typed', async () => {
+    const t = await setup();
+    for (const bad of [{ phone: '123' }, { weightGrams: 0 }, { cod: -1 }, { firstName: '' }, { warehouseRef: 'x' }]) await api().post(t.url).set(t.h).send({ ...t.body, ...bad }).expect(400);
+    await api().post(t.url).set(t.h).send({ ...t.body, warehouseRef: '00000000-0000-0000-0000-000000000000' }).expect(400);
+    expect(np.of('InternetDocument.save')).toHaveLength(0);
+  });
+});
+
+describe('Parcels', () => {
+  const NUMBER = '20451616000001';
+  const say = (StatusCode: string, Status: string, RecipientDateTime = '') => (np.statuses = [{ Number: NUMBER, StatusCode, Status, RecipientDateTime }]);
+  const later = (min: number) => new Date(Date.now() + min * 60_000);
+  /** Kyiv wall clock, as Nova Poshta writes it. */
+  const npTime = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Europe/Kyiv' });
+  async function sent(opts: { unlocked?: boolean } = {}) {
+    const t = await setup({ connect: false, ...opts });
+    await prisma.order.update({ where: { id: t.order.id }, data: { trackingNumber: NUMBER, status: 'CONFIRMED' } });
+    return { ...t, auto: (on: boolean) => api().patch(`/api/shops/${t.shopId}`).set(t.h).send({ autoComplete: on }) };
+  }
+
+  it('shows where the parcel is, asks with the number only, and changes nothing by itself', async () => {
+    const t = await sent({ unlocked: true });
+    say('7', 'Прибув у відділення');
+    await tracker.tick();
+    expect(await t.fresh()).toMatchObject({ parcelNumber: NUMBER, parcelCode: 7, parcelStatus: 'Прибув у відділення', parcelReceivedAt: null });
+    expect(np.calls).toEqual([{ key: '', method: 'TrackingDocument.getStatusDocuments', props: { Documents: [{ DocumentNumber: NUMBER }] } }]);
+    await tracker.tick();
+    expect(np.calls).toHaveLength(1);
+    say('9', 'Відправлення отримано', npTime(new Date()));
+    await tracker.tick(later(30));
+    expect((await t.fresh()).parcelReceivedAt).not.toBeNull();
+    expect(prom.pushed).toEqual([]);
+    expect((await t.fresh()).status).toBe('CONFIRMED');
+  });
+
+  it('completes a collected order once, where it is switched on', async () => {
+    const t = await sent({ unlocked: true });
+    await t.auto(true).expect(200);
+    say('7', 'Прибув у відділення');
+    await tracker.tick();
+    say('102', 'Відмова від отримання');
+    await tracker.tick(later(30));
+    expect(prom.pushed).toEqual([]);
+    say('9', 'Відправлення отримано');
+    await tracker.tick(later(60));
+    await tracker.tick(later(90));
+    expect(prom.pushed).toEqual([{ externalId: t.order.externalId, status: 'COMPLETED' }]);
+    expect(await t.fresh()).toMatchObject({ status: 'COMPLETED', externalStatus: 'delivered' });
+    expect(await prisma.orderEvent.findFirst({ where: { orderId: t.order.id, type: 'STATUS_CHANGED' } })).toMatchObject({ data: { from: 'CONFIRMED', to: 'COMPLETED', source: 'parcel' } });
+  });
+
+  it('never sweeps through parcels collected before it was switched on', async () => {
+    const t = await sent({ unlocked: true });
+    await t.auto(true).expect(200);
+    say('9', 'Відправлення отримано', npTime(later(-120)));
+    await tracker.tick();
+    expect((await t.fresh()).parcelReceivedAt).not.toBeNull();
+    // No date, and nobody saw this parcel on its way: it may be an old one.
+    const u = await sent({ unlocked: true });
+    await u.auto(true).expect(200);
+    say('11', 'Відправлення отримано');
+    await tracker.tick();
+    expect(prom.pushed).toEqual([]);
+    expect((await u.fresh()).status).toBe('CONFIRMED');
+  });
+
+  it('a locked shop refuses the switch, and locking turns it off', async () => {
+    const t = await sent();
+    await t.auto(true).expect(400);
+    await prisma.shop.update({ where: { id: t.shopId }, data: { autoComplete: true, autoCompleteSince: new Date(0) } });
+    say('9', 'Відправлення отримано', npTime(new Date()));
+    await tracker.tick();
+    expect(prom.pushed).toEqual([]);
+    const u = await sent({ unlocked: true });
+    await u.auto(true).expect(200);
+    expect((await api().patch(`/api/shops/${u.shopId}`).set(u.h).send({ writeLocked: true }).expect(200)).body.autoComplete).toBe(false);
+  });
+
+  it('gives up after three refusals instead of knocking forever', async () => {
+    const t = await sent({ unlocked: true });
+    await t.auto(true).expect(200);
+    prom.failPush = true;
+    const push = vi.spyOn(prom, 'pushOrderStatus').mockClear();
+    say('9', 'Відправлення отримано', npTime(later(1)));
+    for (let i = 0; i < 5; i++) await tracker.tick(later(i * 30));
+    expect(push).toHaveBeenCalledTimes(3);
+    expect((await t.fresh()).status).toBe('CONFIRMED');
+    push.mockRestore();
+  });
+});

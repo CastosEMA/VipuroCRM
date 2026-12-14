@@ -1,3 +1,4 @@
+import clsx from 'clsx';
 import { Truck } from 'lucide-react';
 import type { OrderRow } from '../lib/types';
 
@@ -17,6 +18,8 @@ const carrierOf = (o: Delivery) => {
   return find(o.deliveryProvider) ?? find(o.deliveryMethod);
 };
 
+export const isNovaPoshta = (o: Delivery) => carrierOf(o) === CARRIERS[0];
+
 export function CarrierLogo({ order }: { order: Delivery }) {
   const c = carrierOf(order);
   const box = 'size-4.5 shrink-0 rounded-[4px]';
@@ -33,4 +36,22 @@ export function Tracking({ order, className = '' }: { order: Delivery & Pick<Ord
       <span className="tabular whitespace-nowrap">ТТН {order.trackingNumber}</span>
     </div>
   );
+}
+
+const PARCEL: { codes: number[]; text: string; tone: string }[] = [
+  { codes: [1], text: 'Ще не здали на пошту', tone: 'text-slate-500' },
+  { codes: [2], text: 'ТТН видалено в Новій Пошті', tone: 'text-amber-700' },
+  { codes: [3], text: 'Нова Пошта ще не бачить цей номер', tone: 'text-slate-500' },
+  { codes: [4, 5, 6, 41, 101], text: 'У дорозі', tone: 'text-slate-600' },
+  { codes: [7], text: 'Чекає у відділенні', tone: 'text-amber-700' },
+  { codes: [8], text: 'Чекає в поштоматі', tone: 'text-amber-700' },
+  { codes: [9, 10, 11], text: 'Посилку отримали', tone: 'text-emerald-700' },
+  { codes: [102, 103], text: 'Від посилки відмовились', tone: 'text-red-700' },
+];
+
+/** Where the parcel is, in a few words; the full wording of Nova Poshta is in the hint. */
+export function ParcelState({ order: o, className }: { order: Pick<OrderRow, 'trackingNumber' | 'parcelNumber' | 'parcelCode' | 'parcelStatus'>; className?: string }) {
+  if (!o.trackingNumber || o.parcelNumber !== o.trackingNumber || o.parcelCode === null) return null;
+  const known = PARCEL.find((p) => p.codes.includes(o.parcelCode!));
+  return <div title={o.parcelStatus ?? undefined} className={clsx(known?.tone ?? 'text-slate-600', className)}>{known?.text ?? o.parcelStatus}</div>;
 }

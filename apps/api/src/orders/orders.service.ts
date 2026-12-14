@@ -15,6 +15,10 @@ import { StockService } from '../stock/stock.service.js';
 import { ORDER_TRANSITIONS, canTransition } from './order-status.js';
 import type { ListOrdersQuery, changeStatusBody, trackingBody, updateOrderBody } from './orders.schemas.js';
 
+const MAX_COMPLETE_TRIES = 3;
+/** A NEW order is left to a person: nobody has even confirmed it. */
+export const COMPLETABLE: readonly OrderStatus[] = ['CONFIRMED', 'PAID', 'SHIPPED', 'DELIVERED'];
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -68,6 +72,9 @@ export class OrdersService {
           trackingNumber: true,
           deliveryProvider: true,
           deliveryMethod: true,
+          parcelNumber: true,
+          parcelCode: true,
+          parcelStatus: true,
           placedAt: true,
           assigneeId: true,
           shop: { select: { id: true, name: true, marketplace: true } },
@@ -92,6 +99,7 @@ export class OrdersService {
         customer: { select: { id: true, name: true, phone: true, email: true, _count: { select: { orders: true } } } },
         items: { include: { product: { select: { id: true, sku: true, name: true, cost: true, stockOnHand: true, stockReserved: true } } } },
         events: { orderBy: { createdAt: 'desc' } },
+        waybill: true,
       },
     });
     if (!order) throw new NotFoundException('Order not found');
@@ -175,6 +183,33 @@ export class OrdersService {
       this.prisma.orderEvent.create({ data: { orderId: id, userId: auth.userId, type: 'TRACKING_SET', data: { trackingNumber: input.trackingNumber, provider } } }),
     ]);
     return this.get(auth.organizationId, id);
+  }
+
+  /**
+   * The buyer has collected the parcel: tell the marketplace the order is done. Runs without a person, so only for
+   * shops where it was switched on, and a few attempts at most. Returns whether the order was completed.
+   */
+  async completeCollected(id: string): Promise<boolean> {
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id }, omit: { raw: true } });
+    const { shop, adapter, creds } = await this.shops.forShop(order.organizationId, order.shopId);
+    if (!shop.autoComplete || shop.writeLocked || shop.status !== 'ACTIVE' || !COMPLETABLE.includes(order.status) || order.completeTries >= MAX_COMPLETE_TRIES) return false;
+    // Claimed first: with two processes only one of them sends.
+    const { count } = await this.prisma.order.updateMany({ where: { id, status: order.status, completeTries: order.completeTries }, data: { completeTries: { increment: 1 } } });
+    if (!count) return false;
+    let pushed: string | null;
+    try {
+      pushed = await adapter.pushOrderStatus(creds, order.externalId, 'COMPLETED', { trackingNumber: order.trackingNumber });
+    } catch (err) {
+      throw await this.marketplaceFailure(err, order.shopId);
+    }
+    // Rozetka closes orders with a tracking number itself; the next sync brings that.
+    if (!pushed) return false;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.order.update({ where: { id }, data: { status: 'COMPLETED', externalStatus: pushed } });
+      await tx.orderEvent.create({ data: { orderId: id, type: 'STATUS_CHANGED', data: { from: order.status, to: 'COMPLETED', externalStatus: pushed, source: 'parcel' } } });
+      await this.stock.reconcileOrder(tx, id);
+    });
+    return true;
   }
 
   async addNote(auth: AuthContext, id: string, text: string) {

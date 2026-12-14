@@ -62,6 +62,7 @@ function shopHelp(shop: Shop) {
       ? `Дозволити CRM міняти на ${mp} ціни, залишки, статуси й ТТН.`
       : `Заборонити CRM будь-що міняти на ${mp}, крім відповідей у чатах.`,
     preset: `Правило, за яким CRM рахує ціну для цього магазину з ціни каталогу. Наприклад, «+10% і комісія зверху». Сам вибір нічого не міняє на ${mp}.`,
+    done: `Нова Пошта каже, що посилку забрали, і CRM ставить замовленню «Виконано» на ${mp}.${shop.writeLocked ? ' Щоб увімкнути, спершу відкрийте магазин для змін.' : ''}`,
     stock: `Після кожного оновлення замовлень CRM сама ставить на ${mp} кількість із вашого складу. Ціни не змінює.${shop.writeLocked ? ' Щоб увімкнути, спершу відкрийте магазин для змін.' : ''}`,
   };
 }
@@ -200,11 +201,12 @@ function ShopLock({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
 function ShopSelling({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
   const toast = useToast();
   const [asking, setAsking] = useState(false);
+  const [askingDone, setAskingDone] = useState(false);
   const presets = useQuery({ queryKey: ['pricing', 'presets'], queryFn: () => api<PricePreset[]>('/pricing/presets') });
   const plan = useQuery({ queryKey: ['pricing', 'plan', shop.id], queryFn: () => api<Offer[]>('/pricing/plan', { query: { shopId: shop.id } }), enabled: asking });
   const save = useMutation({
-    mutationFn: (body: { presetId?: string | null; autoPushStock?: boolean }) => api(`/shops/${shop.id}`, { method: 'PATCH', body }),
-    onSuccess: () => { onSaved(); setAsking(false); toast('Збережено'); },
+    mutationFn: (body: { presetId?: string | null; autoPushStock?: boolean; autoComplete?: boolean }) => api(`/shops/${shop.id}`, { method: 'PATCH', body }),
+    onSuccess: () => { onSaved(); setAsking(false); setAskingDone(false); toast('Збережено'); },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
   const onSale = plan.data?.filter((o) => o.status === 'ACTIVE' || o.status === 'OUT_OF_STOCK') ?? [];
@@ -218,6 +220,14 @@ function ShopSelling({ shop, onSaved }: { shop: Shop; onSaved: () => void }) {
         </select>
       </label>
       <Hint text={shopHelp(shop).stock}><label className={clsx('flex items-center gap-2', shop.writeLocked && 'text-slate-400')}><input type="checkbox" checked={shop.autoPushStock} disabled={save.isPending || shop.writeLocked} onChange={() => (shop.autoPushStock ? save.mutate({ autoPushStock: false }) : setAsking(true))} /> Передавати залишки автоматично</label></Hint>
+      <Hint text={shopHelp(shop).done}><label className={clsx('flex items-center gap-2', shop.writeLocked && 'text-slate-400')}><input type="checkbox" checked={shop.autoComplete} disabled={save.isPending || shop.writeLocked} onChange={() => (shop.autoComplete ? save.mutate({ autoComplete: false }) : setAskingDone(true))} /> Посилку отримали, замовлення «Виконане»</label></Hint>
+      <Modal open={askingDone} onClose={() => setAskingDone(false)} title="Закривати отримані замовлення?" footer={<><button className="btn-secondary" onClick={() => setAskingDone(false)}>Скасувати</button><button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate({ autoComplete: true })}>Увімкнути</button></>}>
+        <div className="space-y-2 text-sm text-slate-600">
+          <p>Коли Нова Пошта скаже, що покупець забрав посилку, CRM сама поставить замовленню «Виконано» на {MARKETPLACE_LABEL[shop.marketplace]}. Перевіряємо приблизно раз на пів години.</p>
+          <p>Якщо у вас чек видається, коли замовлення виконане, він теж видаватиметься сам.</p>
+          <p>Посилки, які забрали до цього моменту, CRM не чіпатиме.</p>
+        </div>
+      </Modal>
       <Modal open={asking} onClose={() => setAsking(false)} title="Передавати залишки автоматично?" footer={<><button className="btn-secondary" onClick={() => setAsking(false)}>Скасувати</button><button className="btn-primary" disabled={!plan.data || save.isPending} onClick={() => save.mutate({ autoPushStock: true })}>Увімкнути</button></>}>
         <div className="space-y-2 text-sm text-slate-600">
           <p>Після кожної синхронізації замовлень CRM оновлюватиме кількість у зв'язаних оголошеннях. Продали на одному маркетплейсі, на іншому стане менше. Ціни не змінюються.</p>

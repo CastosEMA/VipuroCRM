@@ -137,6 +137,28 @@ export function Thumb({ src, className = 'size-10' }: { src: string | null; clas
   return <div className={clsx(className, 'flex shrink-0 items-center justify-center rounded-md bg-slate-100')}><Package className="size-4 text-slate-400" /></div>;
 }
 
+/** Prom sends small pictures; the same address has bigger ones. */
+export const largerPhoto = (src: string) => (src.startsWith('https://images.prom.ua/') ? src.replace(/_w\d+_h\d+/, '_w640_h640') : src);
+
+/** A picture big enough to tell similar goods apart; a click shows it in full. */
+export function Photo({ src, name, className = 'size-28' }: { src: string | null; name: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src) return <Thumb src={null} className={className} />;
+  const big = largerPhoto(src);
+  const picture = (cls: string) => (
+    <img src={big} alt={name} loading="lazy" onError={(e) => (e.currentTarget.src === src ? setFailed(src) : (e.currentTarget.src = src))} className={cls} />
+  );
+  return (
+    <>
+      <button type="button" className={clsx(className, 'block shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white')} aria-label={`Збільшити фото: ${name}`} onClick={() => setOpen(true)}>
+        {picture('size-full object-contain')}
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={name} wide>{picture('mx-auto max-h-[70vh] w-full object-contain')}</Modal>
+    </>
+  );
+}
+
 /** Shown where a change would go to a marketplace but the owner keeps the shop read-only. */
 export function LockedNote({ children }: { children: ReactNode }) {
   return (

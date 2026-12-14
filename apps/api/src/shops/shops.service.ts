@@ -21,6 +21,7 @@ const PUBLIC_SELECT = {
   presetId: true,
   autoPushStock: true,
   writeLocked: true,
+  autoComplete: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -78,7 +79,7 @@ export class ShopsService {
     return shop;
   }
 
-  async update(auth: AuthContext, id: string, input: { name?: string; syncEnabled?: boolean; credentials?: unknown; presetId?: string | null; autoPushStock?: boolean; writeLocked?: boolean }) {
+  async update(auth: AuthContext, id: string, input: { name?: string; syncEnabled?: boolean; credentials?: unknown; presetId?: string | null; autoPushStock?: boolean; writeLocked?: boolean; autoComplete?: boolean }) {
     const current = await this.prisma.shop.findFirst({ where: { id, organizationId: auth.organizationId } });
     if (!current) throw new NotFoundException('Shop not found');
     const data: Record<string, unknown> = {};
@@ -93,13 +94,18 @@ export class ShopsService {
     if (input.writeLocked !== undefined) {
       if (!input.writeLocked && !hasRole(auth.role, 'OWNER')) throw new ForbiddenException('Відкрити магазин для змін може лише власник');
       data.writeLocked = input.writeLocked;
-      // So that unlocking later never silently resumes the automatic push.
-      if (input.writeLocked) data.autoPushStock = false;
+      // So that unlocking later never silently resumes what worked by itself.
+      if (input.writeLocked) Object.assign(data, { autoPushStock: false, autoComplete: false });
     }
     if (input.autoPushStock !== undefined) {
       if (input.autoPushStock && locked) throw new BadRequestException('Магазин закрито від змін. Спершу власник має його відкрити.');
       if (input.autoPushStock && !this.registry.get(current.marketplace).capabilities.listingsPush) throw new BadRequestException('This marketplace does not accept stock updates');
       data.autoPushStock = input.autoPushStock;
+    }
+    if (input.autoComplete !== undefined) {
+      if (input.autoComplete && locked) throw new BadRequestException('Магазин закрито від змін. Спершу власник має його відкрити.');
+      data.autoComplete = input.autoComplete;
+      if (input.autoComplete && !current.autoComplete) data.autoCompleteSince = new Date();
     }
     if (input.credentials !== undefined) {
       const adapter = this.registry.get(current.marketplace);
@@ -114,7 +120,7 @@ export class ShopsService {
       action: 'shop.updated',
       entityType: 'Shop',
       entityId: id,
-      data: { name: input.name, syncEnabled: input.syncEnabled, presetId: input.presetId, autoPushStock: input.autoPushStock, writeLocked: input.writeLocked, credentialsChanged: input.credentials !== undefined },
+      data: { name: input.name, syncEnabled: input.syncEnabled, presetId: input.presetId, autoPushStock: input.autoPushStock, writeLocked: input.writeLocked, autoComplete: input.autoComplete, credentialsChanged: input.credentials !== undefined },
     });
     await this.scheduler.ensure(shop);
     return shop;

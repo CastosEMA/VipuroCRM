@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { BuyerHistory, BuyerTag, canStillAct } from '../components/BuyerHistory';
 import { Messengers } from '../components/Messengers';
-import { CarrierLogo, Tracking } from '../components/Carrier';
-import { ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, StatusBadge, Thumb, useToast } from '../components/ui';
+import { WaybillBlock } from '../components/Waybill';
+import { CarrierLogo } from '../components/Carrier';
+import { ErrorNote, Field, Loading, LockedNote, MarketplaceBadge, Modal, Photo, StatusBadge, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { PAYMENT_LABEL, STATUS_ACTION, STATUS_LABEL, fmtDate, fmtMoney, fmtPhone } from '../lib/format';
 import type { MarketplaceInfo, OrderDetail, OrderEvent, OrderStatus } from '../lib/types';
@@ -91,7 +92,7 @@ export function OrderPage() {
 
       {o.shop.writeLocked && (
         <div className="mb-5">
-          <LockedNote>Магазин «{o.shop.name}» закрито від змін. Статус і ТТН міняйте в кабінеті маркетплейсу, CRM підтягне їх сама. <Link className="text-brand-700 hover:underline" to="/shops">Магазини</Link></LockedNote>
+          <LockedNote>Магазин «{o.shop.name}» закрито від змін. Статус міняйте, а ТТН вписуйте в кабінеті маркетплейсу, CRM підтягне їх сама. <Link className="text-brand-700 hover:underline" to="/shops">Магазини</Link></LockedNote>
         </div>
       )}
 
@@ -103,10 +104,10 @@ export function OrderPage() {
               <tbody>
                 {o.items.map((i) => (
                   <tr key={i.id} className="border-b border-slate-100 last:border-0">
-                    <td className="td w-14">
-                      <Thumb src={i.imageUrl} />
+                    <td className="td w-24 xl:w-32">
+                      <Photo src={i.imageUrl} name={i.name} className="size-20 xl:size-28" />
                     </td>
-                    <td className="td lead">
+                    <td className="td lead max-md:basis-1/2!">
                       <div className="font-medium">{i.name}</div>
                       <div className="text-xs text-slate-500">
                         {i.sku ? `Артикул ${i.sku}` : 'Без артикула'}
@@ -184,15 +185,15 @@ export function OrderPage() {
               {o.deliveryAddress && <div className="text-slate-600">{o.deliveryAddress}</div>}
               <div className="pt-2 text-slate-500">Оплата: {o.paymentMethod ?? '—'} · <b className="text-slate-700">{PAYMENT_LABEL[o.paymentStatus]}</b></div>
             </div>
-            {(o.trackingNumber || !o.shop.writeLocked) && <div className="mt-4 border-t border-slate-100 pt-4">
-              <Tracking order={o} className="mb-2 text-sm font-medium" />
-              {!o.shop.writeLocked && <Field label={o.trackingNumber ? 'Змінити ТТН' : 'Номер ТТН'}>
+            <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 empty:hidden">
+              <WaybillBlock order={o} />
+              {!o.shop.writeLocked && <Field label={o.trackingNumber ? 'Змінити ТТН' : 'Вписати готову ТТН'}>
                 <div className="flex gap-2">
                   <input className="input" value={ttn} onChange={(e) => setTtn(e.target.value)} placeholder="20450000000000" />
                   <button className="btn-secondary" disabled={ttn.trim().length < 6 || tracking.isPending} onClick={() => tracking.mutate()}>Зберегти</button>
                 </div>
               </Field>}
-            </div>}
+            </div>
           </div>
         </div>
       </div>
@@ -217,11 +218,11 @@ function EventText({ e }: { e: OrderEvent }) {
     case 'CREATED':
       return <>Замовлення отримано з маркетплейсу</>;
     case 'STATUS_CHANGED':
-      return <>Статус: {STATUS_LABEL[d.from as OrderStatus] ?? d.from} → <b>{STATUS_LABEL[d.to as OrderStatus] ?? d.to}</b>{d.source === 'sync' ? ' (з маркетплейсу)' : ''}</>;
+      return <>Статус: {STATUS_LABEL[d.from as OrderStatus] ?? d.from} → <b>{STATUS_LABEL[d.to as OrderStatus] ?? d.to}</b>{d.source === 'sync' ? ' (з маркетплейсу)' : d.source === 'parcel' ? ' (посилку отримали)' : ''}</>;
     case 'PAYMENT_CHANGED':
       return <>Оплата: <b>{d.to}</b></>;
     case 'TRACKING_SET':
-      return <>ТТН: <b>{d.trackingNumber}</b></>;
+      return d.removed ? <>ТТН видалено: <b>{d.removed}</b></> : <>{d.source === 'waybill' ? 'Створено ТТН' : 'ТТН'}: <b>{d.trackingNumber}</b></>;
     case 'NOTE':
       return <span className="whitespace-pre-wrap">{d.text}</span>;
     case 'ASSIGNED':

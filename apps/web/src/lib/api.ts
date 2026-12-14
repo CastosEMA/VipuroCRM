@@ -46,7 +46,14 @@ export async function refreshSession(): Promise<boolean> {
 
 type Query = Record<string, string | number | boolean | undefined | null | string[]>;
 
-export async function api<T>(path: string, opts: { method?: string; body?: unknown; query?: Query; retry?: boolean } = {}): Promise<T> {
+interface Options {
+  method?: string;
+  body?: unknown;
+  query?: Query;
+  retry?: boolean;
+}
+
+async function send(path: string, opts: Options): Promise<Response> {
   const url = new URL(`/api${path}`, window.location.origin);
   for (const [k, v] of Object.entries(opts.query ?? {})) {
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) continue;
@@ -63,16 +70,23 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   });
 
   if (res.status === 401 && opts.retry !== false && !path.startsWith('/auth/')) {
-    if (await refreshSession()) return api<T>(path, { ...opts, retry: false });
+    if (await refreshSession()) return send(path, { ...opts, retry: false });
   }
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : undefined;
   if (!res.ok) {
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : undefined;
     const msg = data?.errors?.map((e: { path: string; message: string }) => `${e.path}: ${e.message}`).join('; ') || data?.message || res.statusText;
     throw new ApiError(res.status, Array.isArray(msg) ? msg.join('; ') : String(msg), data);
   }
-  return data as T;
+  return res;
 }
+
+export async function api<T>(path: string, opts: Options = {}): Promise<T> {
+  const text = await (await send(path, opts)).text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** A file, e.g. a PDF: the access token cannot go into a plain link. */
+export const apiBlob = async (path: string) => (await send(path, {})).blob();
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Щось пішло не так');

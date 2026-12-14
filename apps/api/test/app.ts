@@ -8,6 +8,8 @@ import { validateEnv } from '../src/config/env.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { PromAdapter } from '../src/marketplaces/prom/prom.adapter.js';
 import { RozetkaAdapter } from '../src/marketplaces/rozetka/rozetka.adapter.js';
+import { NovaPoshtaApi } from '../src/nova-poshta/nova-poshta.api.js';
+import { FakeNovaPoshtaApi } from './fake-nova-poshta.js';
 import { FakePromAdapter, FakeRozetkaAdapter } from './fake-prom.js';
 
 export async function createTestApp() {
@@ -21,16 +23,19 @@ export async function createTestApp() {
   });
   const fake = new FakePromAdapter();
   const rozetka = new FakeRozetkaAdapter();
+  const np = new FakeNovaPoshtaApi();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
     .overrideProvider(PromAdapter)
     .useValue(fake)
     .overrideProvider(RozetkaAdapter)
     .useValue(rozetka)
+    .overrideProvider(NovaPoshtaApi)
+    .useValue(np)
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });
   configureApp(app, env);
   await app.init();
-  return { app, prisma: app.get(PrismaService), fake, rozetka, http: () => request(app.getHttpServer()) };
+  return { app, prisma: app.get(PrismaService), fake, rozetka, np, http: () => request(app.getHttpServer()) };
 }
 
 let seq = 0;

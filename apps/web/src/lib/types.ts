@@ -49,6 +49,8 @@ export interface Shop extends ShopRef {
   presetId: string | null;
   autoPushStock: boolean;
   writeLocked: boolean;
+  /** Orders become completed once the buyer collects the parcel. */
+  autoComplete: boolean;
   createdAt: string;
   _count?: { orders: number; conversations: number; listings: number };
   lastRuns?: SyncRun[];
@@ -83,6 +85,10 @@ export interface OrderRow {
   trackingNumber: string | null;
   deliveryMethod: string | null;
   deliveryProvider: string | null;
+  /** What Nova Poshta says about `parcelNumber`; means nothing once the order has another number. */
+  parcelNumber: string | null;
+  parcelCode: number | null;
+  parcelStatus: string | null;
   outcome: 'RECEIVED' | 'NOT_COLLECTED' | 'BUYER_CANCELED' | null;
   buyer: BuyerHistory | null;
   placedAt: string;
@@ -99,6 +105,42 @@ export interface OrderEvent {
   data: Record<string, unknown>;
   createdAt: string;
 }
+
+export interface Waybill {
+  /** UNKNOWN: Nova Poshta did not answer, the waybill may exist. */
+  state: 'CREATING' | 'CREATED' | 'UNKNOWN';
+  number: string | null;
+  recipientName: string;
+  recipientPhone: string;
+  address: string;
+  senderPays: boolean;
+  declared: number;
+  cod: number;
+  codFee: number | null;
+  deliveryCost: number | null;
+  estimatedDate: string | null;
+}
+
+export type PostAccount =
+  | { connected: false; ready: false }
+  | {
+      connected: true;
+      /** The sender and the branch are chosen: waybills can be made. */
+      ready: boolean;
+      contactRef: string | null;
+      contactName: string | null;
+      cityName: string | null;
+      warehouseRef: string | null;
+      warehouseName: string | null;
+      codMode: 'TRANSFER' | 'CONTROL';
+      senderPays: boolean;
+      weightGrams: number;
+      lengthCm: number;
+      widthCm: number;
+      heightCm: number;
+      description: string | null;
+      updatedAt: string;
+    };
 
 export interface OrderDetail extends Omit<OrderRow, '_count' | 'items'> {
   subtotal: number;
@@ -124,6 +166,7 @@ export interface OrderDetail extends Omit<OrderRow, '_count' | 'items'> {
     product: { id: string; sku: string; name: string; stockOnHand: number; stockReserved: number } | null;
   }[];
   events: OrderEvent[];
+  waybill: Waybill | null;
   /** null when some line has no linked product or no purchase cost. */
   profit: { amount: number; cost: number; commission: number; commissionSource: 'ACTUAL' | 'ESTIMATE' | 'UNKNOWN' } | null;
   allowedTransitions: OrderStatus[];

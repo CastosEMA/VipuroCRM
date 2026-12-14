@@ -67,6 +67,8 @@ model Organization {
   conversations Conversation[]
   auditLogs     AuditLog[]
   matchVerdicts MatchVerdict[]
+  postAccount   PostAccount?
+  waybills      Waybill[]
   /// Takes part in the common base of matched titles: gives its decisions and uses those of others.
   shareMatches  Boolean        @default(false)
 }
@@ -194,6 +196,10 @@ model Shop {
   autoPushStock        Boolean      @default(false)
   /// While true the CRM never changes prices, stock, statuses or tracking on the marketplace. Chat replies still go out. Only an owner unlocks.
   writeLocked          Boolean      @default(true)
+  /// Opt-in: an order becomes COMPLETED on the marketplace once the buyer has collected the parcel.
+  autoComplete         Boolean      @default(false)
+  /// Only parcels collected after this moment count, so switching it on never sweeps through old orders.
+  autoCompleteSince    DateTime?
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
   organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -552,6 +558,14 @@ model Order {
   stockTracked      Boolean       @default(true)
   placedAt          DateTime
   externalUpdatedAt DateTime?
+  /// What Nova Poshta says about parcel `parcelNumber`; stale when `trackingNumber` is already another one.
+  parcelNumber      String?
+  parcelCode        Int?
+  parcelStatus      String?
+  parcelReceivedAt  DateTime?
+  parcelCheckedAt   DateTime?
+  /// Attempts to complete the order by itself, see Shop.autoComplete.
+  completeTries     Int           @default(0)
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   /// Raw marketplace payload of the last sync, for debugging & re-mapping.
@@ -560,8 +574,9 @@ model Order {
   shop              Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
   customer          Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
-  items  OrderItem[]
-  events OrderEvent[]
+  items   OrderItem[]
+  events  OrderEvent[]
+  waybill Waybill?
 
   @@unique([shopId, externalId])
   @@unique([organizationId, number])
@@ -569,6 +584,74 @@ model Order {
   @@index([organizationId, placedAt(sort: Desc)])
   @@index([organizationId, customerPhone])
   @@index([customerId])
+}
+
+enum CodMode {
+  /// Money transfer, any sender may use it
+  TRANSFER
+  /// "Контроль оплати": to the seller's bank account, needs a contract with Nova Poshta
+  CONTROL
+}
+
+/// The seller's Nova Poshta account: the key, who sends and from where, and what a usual parcel looks like.
+model PostAccount {
+  organizationId  String       @id @db.Uuid
+  /// Never returned by the API.
+  apiKeyEncrypted String
+  senderRef       String?
+  senderName      String?
+  contactRef      String?
+  contactName     String?
+  contactPhone    String?
+  cityRef         String?
+  cityName        String?
+  warehouseRef    String?
+  warehouseName   String?
+  codMode         CodMode      @default(TRANSFER)
+  senderPays      Boolean      @default(false)
+  weightGrams     Int          @default(1000)
+  lengthCm        Int          @default(30)
+  widthCm         Int          @default(20)
+  heightCm        Int          @default(10)
+  /// What to write as the contents; empty = the product's name.
+  description     String?
+  updatedAt       DateTime     @updatedAt
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+enum WaybillState {
+  /// Claimed before the request, so two clicks never make two waybills.
+  CREATING
+  CREATED
+  /// Nova Poshta did not answer: the waybill may exist.
+  UNKNOWN
+}
+
+/// A waybill made from the CRM.
+model Waybill {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  orderId        String       @unique @db.Uuid
+  state          WaybillState @default(CREATING)
+  /// Nova Poshta's id of the document, needed to delete it.
+  documentRef    String?
+  number         String?
+  recipientName  String
+  recipientPhone String
+  address        String
+  senderPays     Boolean
+  declared       Int
+  /// Money the buyer pays for the goods, minor units; 0 = already paid.
+  cod            Int
+  codFee         Int?
+  deliveryCost   Int?
+  estimatedDate  String?
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
 }
 
 model OrderItem {

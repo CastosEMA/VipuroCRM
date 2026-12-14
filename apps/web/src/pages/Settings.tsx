@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { NovaPoshtaSettings } from '../components/NovaPoshtaSettings';
 import { ErrorNote, Loading, MarketplaceBadge, PageHeader, useToast } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -22,6 +23,7 @@ export function SettingsPage() {
     <>
       <PageHeader title="Налаштування" />
       <TelegramSettings />
+      <NovaPoshtaSettings />
       <ChartSettings />
       <MatchSharing />
     </>

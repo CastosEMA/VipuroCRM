@@ -16,6 +16,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { HealthController } from './health/health.controller.js';
 import { MailModule } from './mail/mail.module.js';
 import { MarketplacesModule } from './marketplaces/marketplaces.module.js';
+import { NovaPoshtaModule } from './nova-poshta/nova-poshta.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { PricingModule } from './pricing/pricing.module.js';
@@ -57,6 +58,7 @@ import { TelegramModule } from './telegram/telegram.module.js';
     ShopsModule,
     OrganizationsModule,
     OrdersModule,
+    NovaPoshtaModule,
     CustomersModule,
     CategoriesModule,
     ProductsModule,

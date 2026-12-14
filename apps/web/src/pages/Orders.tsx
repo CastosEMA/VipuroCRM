@@ -4,7 +4,7 @@ import { Search, ShoppingBag } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { BuyerTag } from '../components/BuyerHistory';
-import { Tracking } from '../components/Carrier';
+import { ParcelState, Tracking } from '../components/Carrier';
 import { OrderCards } from '../components/OrderCards';
 import { Empty, Loading, MarketplaceBadge, PageHeader, Pagination, StatusBadge, Thumb } from '../components/ui';
 import { api } from '../lib/api';
@@ -100,7 +100,7 @@ export function OrdersPage() {
                       <div className="space-y-1.5">
                         {o.items.map((i) => (
                           <div key={i.id} className="flex items-center gap-2.5">
-                            <Thumb src={i.imageUrl} className="size-12" />
+                            <Thumb src={i.imageUrl} className="size-16" />
                             <div className="min-w-0">
                               <div className="line-clamp-2 text-sm leading-snug">{i.name}</div>
                               {i.quantity > 1 && <div className="text-xs font-semibold">{i.quantity} шт</div>}
@@ -119,6 +119,7 @@ export function OrdersPage() {
                       <StatusBadge status={o.status} />
                       <div className="mt-0.5 text-xs text-slate-600">{PAYMENT_LABEL[o.paymentStatus]}</div>
                       <Tracking order={o} className="mt-1 text-xs text-slate-600" />
+                      <ParcelState order={o} className="mt-0.5 text-xs" />
                     </td>
                     <td className="td text-right">
                       <div className="font-medium tabular">{fmtMoney(o.total)}</div>
