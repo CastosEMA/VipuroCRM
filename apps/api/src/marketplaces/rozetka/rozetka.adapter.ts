@@ -19,6 +19,7 @@ import {
   type FetchOrdersOptions,
 } from '../marketplace.types.js';
 import { ROZETKA_CANCEL_REASONS, mapRozetkaChat, mapRozetkaGoods, mapRozetkaCategory, mapRozetkaOrder, mapRozetkaParams, mapRozetkaStatus } from './rozetka.mapper.js';
+import { rozetkaPost } from './rozetka.post.js';
 import type { RozetkaChat, RozetkaCredentials, RozetkaGoods, RozetkaCategory, RozetkaMeta, RozetkaOrder, RozetkaParam } from './rozetka.types.js';
 
 const BASE = 'https://api-seller.rozetka.com.ua';
@@ -27,6 +28,9 @@ const INITIAL_CHAT_DAYS = 30;
 const MAX_PAGES = 1000;
 const GOODS_PAGE = 100;
 const UPDATE_BATCH = 50;
+/** A repeated request would make a second message or a second waybill. */
+const ONCE = new Set(['/messages/create', '/ukrposhta/create-ttn', '/delivery-rozetka/create-order-ttn']);
+const WRITE_MS = 60_000;
 const AUTH_CODES = new Set([1004, 1020, 5401]);
 
 interface RozetkaErrors {
@@ -54,6 +58,7 @@ export class RozetkaAdapter implements MarketplaceAdapter<RozetkaCredentials> {
   readonly credentialsSchema = z.object({ apiToken: z.string().trim().min(20, 'Rozetka API token looks too short').max(2000) });
   readonly pushableStatuses: readonly OrderStatus[] = ['CONFIRMED', 'PAID', 'SHIPPED', 'DELIVERED', 'COMPLETED', 'CANCELED', 'RETURNED'];
   readonly cancelReasons = ROZETKA_CANCEL_REASONS;
+  readonly post = rozetkaPost({ call: (...args) => this.call(...args), pdf: (...args) => this.pdf(...args) });
 
   /** Overridable in tests. */
   httpOptions: HttpClientOptions = {};
@@ -259,14 +264,43 @@ export class RozetkaAdapter implements MarketplaceAdapter<RozetkaCredentials> {
   /** Errors come as HTTP 200 with success=false, so a bad token is recognised by its code. */
   private async send<T>(creds: RozetkaCredentials, method: HttpRequest['method'], path: string, query?: HttpRequest['query'], body?: unknown) {
     const res = await requestJson<Envelope<T>>(
-      { method, url: `${BASE}${path}`, query, body, once: path === '/messages/create', headers: { Authorization: `Bearer ${creds.apiToken}`, 'Content-Language': 'uk' } },
-      this.httpOptions,
+      { method, url: `${BASE}${path}`, query, body, once: ONCE.has(path), headers: { Authorization: `Bearer ${creds.apiToken}`, 'Content-Language': 'uk' } },
+      ONCE.has(path) ? { timeoutMs: WRITE_MS, ...this.httpOptions } : this.httpOptions,
     );
-    if (!res?.success && AUTH_CODES.has(Number(res?.errors?.code))) {
-      throw new MarketplaceAuthError('Rozetka відхилила токен. Створіть новий у кабінеті продавця.');
-    }
+    if (!res?.success) assertToken(res?.errors);
     return res;
   }
+
+  /** A file comes as it is, a refusal as the usual JSON. */
+  private async pdf(creds: RozetkaCredentials, method: 'GET' | 'POST', path: string, body?: unknown): Promise<Buffer> {
+    const silent = new MarketplaceError('Rozetka не віддала наклейку. Спробуйте за хвилину.', undefined, true);
+    let file: Buffer;
+    try {
+      const res = await (this.httpOptions.fetchImpl ?? fetch)(`${BASE}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${creds.apiToken}`, 'Content-Language': 'uk', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(WRITE_MS),
+      });
+      file = Buffer.from(await res.arrayBuffer());
+    } catch {
+      throw silent;
+    }
+    if (file.subarray(0, 1024).includes('%PDF-')) return file;
+    let errors: RozetkaErrors | undefined;
+    try {
+      errors = (JSON.parse(file.toString('utf8')) as Envelope<unknown>).errors;
+    } catch {
+      // A page instead of data.
+    }
+    assertToken(errors);
+    if (errors?.code === 1019) throw new MarketplaceError('Rozetka не знає такої ТТН. Наклейку можна взяти там, де ТТН створено.', 404);
+    throw errors ? toError(errors) : silent;
+  }
+}
+
+function assertToken(errors: RozetkaErrors | undefined) {
+  if (AUTH_CODES.has(Number(errors?.code))) throw new MarketplaceAuthError('Rozetka відхилила токен. Створіть новий у кабінеті продавця.');
 }
 
 function toError(errors: RozetkaErrors | undefined) {

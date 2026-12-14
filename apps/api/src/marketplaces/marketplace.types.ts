@@ -157,6 +157,67 @@ export interface AdapterCapabilities {
   listingAttributes: boolean;
 }
 
+export type PostCarrier = 'nova_poshta' | 'ukrposhta' | 'rozetka_delivery';
+
+/** The Nova Poshta account a seller already keeps in the marketplace's cabinet. */
+export interface StoredPostAccount {
+  apiKey: string;
+  senderRef: string | null;
+  contactRef: string | null;
+  warehouseRef: string | null;
+  weightGrams: number | null;
+  contents: string | null;
+  /** Money goes to a bank account, by a contract with Nova Poshta. */
+  paymentControl: boolean;
+}
+
+export interface MarketplaceWaybillDraft {
+  /** null = not filled in at the marketplace, so nothing can be sent. */
+  sender: string | null;
+  address: string;
+  weightGrams: number | null;
+  lengthCm: number | null;
+  widthCm: number | null;
+  heightCm: number | null;
+  contents: string | null;
+  /** The delivery may be paid by the buyer. */
+  buyerMayPay: boolean;
+}
+
+export interface MarketplaceWaybillInput {
+  lastName: string;
+  firstName: string;
+  middleName?: string;
+  phone: string;
+  description: string;
+  senderPays: boolean;
+  /** Minor units. */
+  declared: number;
+  cod: number;
+  weightGrams: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+}
+
+export interface MadeMarketplaceWaybill {
+  number: string;
+  deliveryCost: number | null;
+  estimatedDate: string | null;
+}
+
+/** What a marketplace can do with waybills itself. */
+export interface MarketplacePost<C = unknown> {
+  readonly labels: readonly PostCarrier[];
+  readonly creates: readonly PostCarrier[];
+  /** null when the cabinet has no key. The key must never leave the server. */
+  novaPoshta(creds: C): Promise<StoredPostAccount | null>;
+  label(creds: C, carrier: PostCarrier, number: string): Promise<Buffer>;
+  draft(creds: C, carrier: PostCarrier, orderExternalId: string): Promise<MarketplaceWaybillDraft>;
+  /** Checks everything and only reads; the returned function sends. Its retryable error means the waybill may exist. */
+  prepare(creds: C, carrier: PostCarrier, orderExternalId: string, input: MarketplaceWaybillInput): Promise<() => Promise<MadeMarketplaceWaybill>>;
+}
+
 export interface MarketplaceAdapter<C = unknown> {
   readonly marketplace: Marketplace;
   readonly capabilities: AdapterCapabilities;
@@ -165,6 +226,7 @@ export interface MarketplaceAdapter<C = unknown> {
   /** Unified statuses an operator may set; each maps to something the marketplace accepts (or is CRM-only). */
   readonly pushableStatuses: readonly OrderStatus[];
   readonly cancelReasons: readonly { value: string; label: string }[];
+  readonly post?: MarketplacePost<C>;
 
   testConnection(creds: C): Promise<{ externalAccountId?: string }>;
   fetchOrders(creds: C, opts: FetchOrdersOptions): AsyncIterable<NormalizedOrder>;

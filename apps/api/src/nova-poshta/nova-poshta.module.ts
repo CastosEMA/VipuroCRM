@@ -19,8 +19,8 @@ const apiKey = z.string().trim().regex(/^[0-9a-f]{32}$/i, 'Ключ Нової �
 const title = z.string().trim().min(1).max(60);
 const keyBody = z.object({ apiKey });
 const createBody = z
-  .object({ apiKey: apiKey.optional(), keyOf: z.uuid().optional(), name: title.optional() })
-  .refine((v) => Boolean(v.apiKey) !== Boolean(v.keyOf), 'Потрібен ключ Нової Пошти');
+  .object({ apiKey: apiKey.optional(), keyOf: z.uuid().optional(), shopId: z.uuid().optional(), name: title.optional() })
+  .refine((v) => [v.apiKey, v.keyOf, v.shopId].filter(Boolean).length === 1, 'Потрібен ключ Нової Пошти');
 const settingsBody = z
   .object({
     name: title,
@@ -62,6 +62,8 @@ const waybillBody = parcelBody.extend({
     .refine((v) => /^380\d{9}$/.test(v), 'Невірний номер телефону'),
   description: contents,
 });
+/** The address is the one in the order; the sender is kept at the marketplace. */
+const marketplaceBody = waybillBody.omit({ senderId: true, warehouseRef: true });
 
 @Controller('nova-poshta')
 export class NovaPoshtaController {
@@ -75,7 +77,7 @@ export class NovaPoshtaController {
   @Post('senders')
   @RequireRole('ADMIN')
   create(@Auth() auth: AuthContext, @Body(new ZodPipe(createBody)) body: z.infer<typeof createBody>) {
-    return this.senders.create(auth, body);
+    return body.shopId ? this.senders.createFromShop(auth, body.shopId) : this.senders.create(auth, body);
   }
 
   @Patch('senders/:id')
@@ -133,6 +135,22 @@ export class WaybillsController {
   @Post()
   create(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(waybillBody)) body: z.infer<typeof waybillBody>) {
     return this.waybills.create(auth, id, body);
+  }
+
+  @Put()
+  change(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(waybillBody)) body: z.infer<typeof waybillBody>) {
+    return this.waybills.change(auth, id, body);
+  }
+
+  /** Posts that only the marketplace itself can make a waybill for. */
+  @Get('marketplace')
+  marketplaceDraft(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.waybills.marketplaceDraft(auth.organizationId, id);
+  }
+
+  @Post('marketplace')
+  marketplaceCreate(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(marketplaceBody)) body: z.infer<typeof marketplaceBody>) {
+    return this.waybills.marketplaceCreate(auth, id, body);
   }
 
   @Delete()

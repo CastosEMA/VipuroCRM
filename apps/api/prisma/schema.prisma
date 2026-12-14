@@ -649,6 +649,10 @@ model Waybill {
   /// Nova Poshta's id of the document, needed to delete it.
   documentRef    String?
   number         String?
+  /// "nova_poshta": made with the seller's own key. Others are made by the marketplace.
+  carrier        String       @default("nova_poshta")
+  /// What was typed in, to open the same form again for a change.
+  form           Json?
   /// Whose account it was made in; the name stays when the sender is removed.
   postSenderId   String?      @db.Uuid
   senderName     String?

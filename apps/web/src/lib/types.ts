@@ -63,6 +63,8 @@ export interface MarketplaceInfo {
   available: boolean;
   pushableStatuses: OrderStatus[];
   cancelReasons: { value: string; label: string }[];
+  /** Posts whose stickers the marketplace prints and whose waybills it makes. */
+  post: { labels: string[]; creates: string[] };
 }
 
 export interface BuyerHistory {
@@ -108,10 +110,31 @@ export interface OrderEvent {
   createdAt: string;
 }
 
+/** What was typed in when the waybill was made. */
+export interface WaybillForm {
+  senderId: string;
+  warehouseRef: string;
+  lastName: string;
+  firstName: string;
+  middleName?: string;
+  phone: string;
+  description: string;
+  senderPays: boolean;
+  declared: number;
+  cod: number;
+  weightGrams: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+}
+
 export interface Waybill {
   /** UNKNOWN: Nova Poshta did not answer, the waybill may exist. */
   state: 'CREATING' | 'CREATED' | 'UNKNOWN';
   number: string | null;
+  /** "nova_poshta" is made with the seller's own key, others by the marketplace. */
+  carrier: string;
+  form: WaybillForm | null;
   senderName: string | null;
   recipientName: string;
   recipientPhone: string;

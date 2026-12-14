@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { fmtPhone } from '../lib/format';
-import type { PostSender } from '../lib/types';
+import type { PostSender, Shop } from '../lib/types';
 import { ErrorNote, Field, Modal, useToast } from './ui';
 import { WarehousePicker } from './WarehousePicker';
 
@@ -58,13 +58,19 @@ export function SenderDialog({ sender, onClose, onSaved }: { sender?: PostSender
 }
 
 function KeyStep({ others, replaceFor, onClose, onDone }: { others: PostSender[]; replaceFor?: PostSender; onClose: () => void; onDone: (s: PostSender) => void }) {
-  const [keyOf, setKeyOf] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
   const [key, setKey] = useState('');
+  // Rozetka gives back the key the seller keeps there; Prom does not.
+  const shops = useQuery({ queryKey: ['shops'], queryFn: () => api<Shop[]>('/shops'), enabled: !replaceFor });
+  const stored = replaceFor ? [] : (shops.data ?? []).filter((s) => s.marketplace === 'ROZETKA' && s.status !== 'AUTH_ERROR');
+  const from = picked ?? (!others.length && stored[0] ? `shop:${stored[0].id}` : '');
+  const shopId = from.startsWith('shop:') ? from.slice(5) : '';
+  const keyOf = from.startsWith('sender:') ? from.slice(7) : '';
   const save = useMutation({
     mutationFn: () =>
       replaceFor
         ? api<PostSender>(`/nova-poshta/senders/${replaceFor.id}/key`, { method: 'PUT', body: { apiKey: key.trim() } })
-        : api<PostSender>('/nova-poshta/senders', { method: 'POST', body: keyOf ? { keyOf } : { apiKey: key.trim() } }),
+        : api<PostSender>('/nova-poshta/senders', { method: 'POST', body: shopId ? { shopId } : keyOf ? { keyOf } : { apiKey: key.trim() } }),
     onSuccess: onDone,
   });
   return (
@@ -72,18 +78,21 @@ function KeyStep({ others, replaceFor, onClose, onDone }: { others: PostSender[]
       open
       onClose={onClose}
       title={replaceFor ? `Новий ключ для «${replaceFor.name}»` : others.length ? 'Новий відправник' : 'Підключити Нову Пошту'}
-      footer={<><button className="btn-secondary" onClick={onClose}>Назад</button><button className="btn-primary" disabled={(!keyOf && key.trim().length !== 32) || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Перевіряємо…' : 'Далі'}</button></>}
+      footer={<><button className="btn-secondary" onClick={onClose}>Назад</button><button className="btn-primary" disabled={(!from && key.trim().length !== 32) || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Перевіряємо…' : 'Далі'}</button></>}
     >
       <div className="space-y-4">
-        {others.length > 0 && (
-          <Field label="Чий ключ Нової Пошти">
-            <select className="input" value={keyOf} onChange={(e) => setKeyOf(e.target.value)}>
-              <option value="">Інший, вставлю новий</option>
-              {others.map((s) => <option key={s.id} value={s.id}>Той самий, що в «{senderLabel(s)}»</option>)}
+        {others.length + stored.length > 0 && (
+          <Field label="Ключ Нової Пошти">
+            <select className="input" value={from} onChange={(e) => { setPicked(e.target.value); save.reset(); }}>
+              {stored.map((s) => <option key={s.id} value={`shop:${s.id}`}>Взяти з кабінету Rozetka, магазин «{s.name}»</option>)}
+              {others.map((s) => <option key={s.id} value={`sender:${s.id}`}>Той самий, що в «{senderLabel(s)}»</option>)}
+              <option value="">Вставлю сам</option>
             </select>
           </Field>
         )}
-        {keyOf ? (
+        {shopId ? (
+          <p className="text-sm text-slate-600">CRM візьме ключ, відправника й відділення, які вже збережені в Rozetka. У самій Rozetka нічого не зміниться. Цей ключ підійде й для замовлень із Prom.</p>
+        ) : keyOf ? (
           <p className="text-sm text-slate-600">Підходить, коли посилки їдуть з іншого відділення, наприклад від постачальника, а гроші маєте отримувати ви.</p>
         ) : (
           <>
@@ -185,7 +194,7 @@ interface SizeFields {
   heightCm: string;
 }
 
-export const parcelFields = (s: PostSender): SizeFields => ({ weight: String(s.weightGrams / 1000).replace('.', ','), lengthCm: String(s.lengthCm), widthCm: String(s.widthCm), heightCm: String(s.heightCm) });
+export const parcelFields = (s: Pick<PostSender, 'weightGrams' | 'lengthCm' | 'widthCm' | 'heightCm'>): SizeFields => ({ weight: String(s.weightGrams / 1000).replace('.', ','), lengthCm: String(s.lengthCm), widthCm: String(s.widthCm), heightCm: String(s.heightCm) });
 
 export const parcelNumbers = (f: SizeFields) => ({ weightGrams: Math.round(Number(f.weight.replace(',', '.')) * 1000), lengthCm: Number(f.lengthCm), widthCm: Number(f.widthCm), heightCm: Number(f.heightCm) });
 

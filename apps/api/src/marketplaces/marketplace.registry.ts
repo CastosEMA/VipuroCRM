@@ -35,6 +35,8 @@ export class MarketplaceRegistry {
         capabilities: a?.capabilities ?? null,
         pushableStatuses: a?.pushableStatuses ?? [],
         cancelReasons: a?.cancelReasons ?? [],
+        /** Posts whose stickers it prints and whose waybills it makes. */
+        post: { labels: a?.post?.labels ?? [], creates: a?.post?.creates ?? [] },
       };
     });
   }

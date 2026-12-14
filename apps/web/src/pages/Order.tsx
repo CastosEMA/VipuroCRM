@@ -186,8 +186,8 @@ export function OrderPage() {
               <div className="pt-2 text-slate-500">Оплата: {o.paymentMethod ?? '—'} · <b className="text-slate-700">{PAYMENT_LABEL[o.paymentStatus]}</b></div>
             </div>
             <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 empty:hidden">
-              <WaybillBlock order={o} />
-              <Field label={o.trackingNumber ? 'Змінити ТТН' : 'Вписати готову ТТН'} hint={o.shop.writeLocked ? 'Магазин закрито від змін, тому номер збережеться лише в CRM.' : undefined}>
+              <WaybillBlock order={o} post={mp?.post} />
+              <Field label={o.trackingNumber ? 'Вписати інший номер ТТН' : 'Вписати готову ТТН'} hint={o.shop.writeLocked ? 'Магазин закрито від змін, тому номер збережеться лише в CRM.' : undefined}>
                 <div className="flex gap-2">
                   <input className="input" value={ttn} onChange={(e) => setTtn(e.target.value)} placeholder="20450000000000" />
                   <button className="btn-secondary" disabled={ttn.trim().length < 6 || tracking.isPending} onClick={() => tracking.mutate()}>Зберегти</button>
@@ -222,7 +222,7 @@ function EventText({ e }: { e: OrderEvent }) {
     case 'PAYMENT_CHANGED':
       return <>Оплата: <b>{d.to}</b></>;
     case 'TRACKING_SET':
-      return d.removed ? <>ТТН видалено: <b>{d.removed}</b></> : <>{d.source === 'waybill' ? 'Створено ТТН' : 'ТТН'}: <b>{d.trackingNumber}</b>{d.local ? ' (лише в CRM)' : ''}</>;
+      return d.removed ? <>ТТН видалено: <b>{d.removed}</b></> : <>{d.source === 'waybill' ? 'Створено ТТН' : d.source === 'change' ? 'Змінено ТТН' : 'ТТН'}: <b>{d.trackingNumber}</b>{d.local ? ' (лише в CRM)' : ''}</>;
     case 'NOTE':
       return <span className="whitespace-pre-wrap">{d.text}</span>;
     case 'ASSIGNED':

@@ -42,6 +42,8 @@ export class FakeNovaPoshtaApi extends NovaPoshtaApi {
         if (err) throw err;
         return [{ Ref: 'doc-1', IntDocNumber: `2045160000${String(1000 + this.of(method).length)}`, CostOnSite: 107, EstimatedDeliveryDate: '16.12.2026' }];
       }
+      case 'InternetDocument.update':
+        return [{ Ref: props.Ref, IntDocNumber: `2045160000${String(1000 + this.of('InternetDocument.save').length)}`, CostOnSite: 120, EstimatedDeliveryDate: '17.12.2026' }];
       case 'InternetDocument.delete':
         return [{ Ref: 'doc-1' }];
       case 'TrackingDocument.getStatusDocuments':

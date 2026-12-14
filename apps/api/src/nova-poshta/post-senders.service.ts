@@ -5,6 +5,8 @@ import { normalizePhone } from '../common/phone.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { CodMode } from '../generated/prisma/enums.js';
+import { MarketplaceError } from '../marketplaces/marketplace.types.js';
+import { ShopCredentialsService } from '../shops/shop-credentials.service.js';
 import { NovaPoshtaApi, NovaPoshtaError, type NpWarehouse } from './nova-poshta.api.js';
 
 export interface SenderSettings {
@@ -51,6 +53,7 @@ export class PostSendersService {
     private readonly crypto: CryptoService,
     private readonly api: NovaPoshtaApi,
     private readonly audit: AuditService,
+    private readonly shops: ShopCredentialsService,
   ) {}
 
   async list(organizationId: string) {
@@ -92,6 +95,34 @@ export class PostSendersService {
     });
     await this.audit.record(auth, { action: 'post.connected', entityType: 'PostSender', entityId: created.id, data: { name: created.name } });
     return this.get(organizationId, created.id);
+  }
+
+  /** The key, the person and the branch the seller has already set up in the marketplace's cabinet. Only reads there. */
+  async createFromShop(auth: AuthContext, shopId: string) {
+    const { organizationId } = auth;
+    const { shop, adapter, creds } = await this.shops.forShop(organizationId, shopId);
+    if (!adapter.post) throw new BadRequestException('Цей маркетплейс не віддає ключ Нової Пошти. Вставте його самі.');
+    const found = await adapter.post.novaPoshta(creds).catch((err: unknown) => {
+      throw err instanceof MarketplaceError ? new BadGatewayException(err.message) : err;
+    });
+    if (!found) throw new BadRequestException(`У кабінеті магазину «${shop.name}» немає ключа Нової Пошти. Вставте його самі.`);
+    const all = await this.prisma.postSender.findMany({ where: { organizationId } });
+    const same = all.find((s) => this.crypto.decrypt(s.apiKeyEncrypted) === found.apiKey && (!found.warehouseRef || s.warehouseRef === found.warehouseRef));
+    if (same) return this.get(organizationId, same.id);
+
+    const { id } = await this.create(auth, { apiKey: found.apiKey });
+    const parts: SenderSettings[] = [
+      {
+        ...(found.weightGrams && found.weightGrams >= 100 && found.weightGrams <= 30_000 ? { weightGrams: found.weightGrams } : {}),
+        ...(found.contents ? { description: found.contents } : {}),
+        ...(found.paymentControl ? { codMode: 'CONTROL' as const } : {}),
+      },
+      found.contactRef ? { ...(found.senderRef ? { senderRef: found.senderRef } : {}), contactRef: found.contactRef } : {},
+      found.warehouseRef ? { warehouseRef: found.warehouseRef } : {},
+    ];
+    // The key is the main thing: what is out of date there is chosen by hand in the next step.
+    for (const part of parts) if (Object.keys(part).length) await this.update(auth, id, part).catch(() => undefined);
+    return this.get(organizationId, id);
   }
 
   /** Senders of the same account share the key, so all of them get the new one. */
