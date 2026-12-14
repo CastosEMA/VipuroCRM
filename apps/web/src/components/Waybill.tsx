@@ -136,7 +136,7 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
           ? <p className="text-sm text-slate-600">ТТН для цієї доставки створює сама Rozetka. Магазин закрито від змін, тому зробіть її в кабінеті Rozetka: номер з’явиться тут сам, а наклейку можна буде надрукувати звідси.</p>
           : <button className="btn-primary w-full" onClick={() => setCreating(true)}><FilePlus2 className="size-4" /> Створити ТТН</button>
       )}
-      {connecting && <SenderDialog onClose={() => setConnecting(null)} onSaved={() => (connecting === 'print' ? setLabel(true) : setCreating(true))} />}
+      {connecting && <SenderDialog shop={o.shop} onClose={() => setConnecting(null)} onSaved={() => (connecting === 'print' ? setLabel(true) : setCreating(true))} />}
       {creating && byMarketplace && <MarketplaceWaybillForm order={o} onClose={() => { setCreating(false); refresh(); }} onPrint={() => { setCreating(false); refresh(); setLabel(true); }} />}
       {changing && own && <WaybillChange order={o} waybill={own} onClose={() => { setChanging(false); refresh(); }} />}
       {creating && !byMarketplace && <WaybillForm order={o} onClose={() => { setCreating(false); refresh(); }} onPrint={() => { setCreating(false); refresh(); setLabel(true); }} />}
@@ -253,7 +253,7 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
 
   return (
     <>
-    {editing && <SenderDialog sender={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(s) => set(bySender(s))} />}
+    {editing && <SenderDialog shop={order.shop} sender={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={(s) => set(bySender(s))} />}
     <Modal
       open={!editing}
       wide
@@ -327,6 +327,7 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
 function LabelView({ orderId, size100, onClose }: { orderId: string; size100: boolean; onClose: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const printed = useRef(false);
   const label = useQuery({ queryKey: ['np', 'label', orderId], queryFn: () => apiBlob(`/orders/${orderId}/waybill/label`), gcTime: 0, retry: false });
   useEffect(() => {
     if (!label.data) return;
@@ -334,6 +335,12 @@ function LabelView({ orderId, size100, onClose }: { orderId: string; size100: bo
     setUrl(u);
     return () => URL.revokeObjectURL(u);
   }, [label.data]);
+  // The print window opens by itself, once. Phones show no PDF inside a page, so there is nothing to print there.
+  const autoPrint = () => {
+    if (printed.current || !window.matchMedia('(min-width: 768px)').matches) return;
+    printed.current = true;
+    frame.current?.contentWindow?.print();
+  };
   return (
     <Modal
       open
@@ -344,7 +351,7 @@ function LabelView({ orderId, size100, onClose }: { orderId: string; size100: bo
     >
       {label.error ? <ErrorNote error={label.error} /> : !url ? <Loading /> : (
         <>
-          <iframe ref={frame} src={url} title="Наклейка" className="h-[60vh] w-full rounded-lg border border-slate-200" />
+          <iframe ref={frame} src={url} onLoad={autoPrint} title="Наклейка" className="h-[60vh] w-full rounded-lg border border-slate-200" />
           <p className="mt-2 text-xs text-slate-500">{size100 ? 'Розмір 100×100 мм. У вікні друку виберіть принтер наклейок, цей самий розмір паперу й масштаб 100%.' : 'У вікні друку виберіть принтер і масштаб 100%.'}</p>
         </>
       )}

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { fmtPhone } from '../lib/format';
-import type { PostSender, Shop } from '../lib/types';
+import type { OrderDetail, PostSender } from '../lib/types';
 import { ErrorNote, Field, Modal, useToast } from './ui';
 import { WarehousePicker } from './WarehousePicker';
 
@@ -18,7 +18,7 @@ interface Account {
 }
 
 /** Adds a sender (the key first, then the rest) or changes one. Opens right where it is needed. */
-export function SenderDialog({ sender, onClose, onSaved }: { sender?: PostSender; onClose: () => void; onSaved?: (s: PostSender) => void }) {
+export function SenderDialog({ sender, shop, onClose, onSaved }: { sender?: PostSender; /** The shop of the order it is opened from. */ shop?: OrderDetail['shop']; onClose: () => void; onSaved?: (s: PostSender) => void }) {
   const qc = useQueryClient();
   const senders = useSenders();
   const [current, setCurrent] = useState(sender ?? null);
@@ -31,6 +31,7 @@ export function SenderDialog({ sender, onClose, onSaved }: { sender?: PostSender
   if (!current || changingKey) {
     return (
       <KeyStep
+        shop={shop}
         others={changingKey ? [] : (senders.data ?? [])}
         replaceFor={changingKey ? current! : undefined}
         onClose={changingKey ? () => setChangingKey(false) : onClose}
@@ -57,12 +58,11 @@ export function SenderDialog({ sender, onClose, onSaved }: { sender?: PostSender
   );
 }
 
-function KeyStep({ others, replaceFor, onClose, onDone }: { others: PostSender[]; replaceFor?: PostSender; onClose: () => void; onDone: (s: PostSender) => void }) {
+function KeyStep({ shop, others, replaceFor, onClose, onDone }: { shop?: OrderDetail['shop']; others: PostSender[]; replaceFor?: PostSender; onClose: () => void; onDone: (s: PostSender) => void }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [key, setKey] = useState('');
-  // Rozetka gives back the key the seller keeps there; Prom does not.
-  const shops = useQuery({ queryKey: ['shops'], queryFn: () => api<Shop[]>('/shops'), enabled: !replaceFor });
-  const stored = replaceFor ? [] : (shops.data ?? []).filter((s) => s.marketplace === 'ROZETKA' && s.status !== 'AUTH_ERROR');
+  // Rozetka gives back the key the seller keeps there, Prom does not. Offered only in a Rozetka order: elsewhere it is confusing.
+  const stored = !replaceFor && shop?.marketplace === 'ROZETKA' ? [shop] : [];
   const from = picked ?? (!others.length && stored[0] ? `shop:${stored[0].id}` : '');
   const shopId = from.startsWith('shop:') ? from.slice(5) : '';
   const keyOf = from.startsWith('sender:') ? from.slice(7) : '';
