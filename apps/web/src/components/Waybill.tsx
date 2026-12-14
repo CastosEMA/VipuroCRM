@@ -44,7 +44,8 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
   const copy = useCopy();
   const { role } = useAuth();
   const senders = useSenders();
-  const [connecting, setConnecting] = useState(false);
+  /** What to go on with once Nova Poshta is connected. */
+  const [connecting, setConnecting] = useState<'create' | 'print' | null>(null);
   const [creating, setCreating] = useState(false);
   const [changing, setChanging] = useState(false);
   const [label, setLabel] = useState(false);
@@ -67,7 +68,13 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
   const connected = Boolean(senders.data?.length);
   const carrier = o.deliveryProvider ?? '';
   // Nova Poshta gives the sticker by our key, Rozetka prints whatever it sends itself.
-  const canPrint = npNumber ? connected || Boolean(post?.labels.includes('nova_poshta')) : !np && Boolean(o.trackingNumber && post?.labels.includes(carrier));
+  const printReady = connected || Boolean(post?.labels.includes('nova_poshta'));
+  const canPrint = npNumber ? Boolean(senders.data) : !np && Boolean(o.trackingNumber && post?.labels.includes(carrier));
+  const print = () => {
+    if (!npNumber || printReady) setLabel(true);
+    else if (hasRole(role, 'ADMIN')) setConnecting('print');
+    else toast('Щоб друкувати, власник має підключити Нову Пошту в «Налаштуваннях»', 'error');
+  };
   const byMarketplace = !np && Boolean(post?.creates.includes(carrier));
   const ours = own?.carrier === 'nova_poshta';
   const handedOver = o.parcelNumber === o.trackingNumber && o.parcelCode !== null && o.parcelCode > 3;
@@ -99,7 +106,7 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
           )}
           {(npNumber || canPrint) && (
             <div className="flex flex-wrap gap-2">
-              {canPrint && <button className="btn-secondary" onClick={() => setLabel(true)}><Printer className="size-4" /> Наклейка</button>}
+              {canPrint && <button className="btn-secondary" onClick={print}><Printer className="size-4" /> Друк ТТН</button>}
               {npNumber && <a className="btn-secondary" href={`https://novaposhta.ua/tracking/${o.trackingNumber}`} target="_blank" rel="noreferrer"><ExternalLink className="size-4" /> Відстежити</a>}
               {ours && own?.form && !handedOver && <button className="btn-secondary" onClick={() => setChanging(true)}><Pencil className="size-4" /> Змінити</button>}
               {ours && !handedOver && (
@@ -121,7 +128,7 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
         connected
           ? <button className="btn-primary w-full" onClick={() => setCreating(true)}><FilePlus2 className="size-4" /> Створити ТТН</button>
           : hasRole(role, 'ADMIN')
-            ? <button className="btn-secondary w-full" onClick={() => setConnecting(true)}>Підключити Нову Пошту для ТТН</button>
+            ? <button className="btn-secondary w-full" onClick={() => setConnecting('create')}>Підключити Нову Пошту для ТТН</button>
             : <p className="text-sm text-slate-600">Щоб створювати ТТН прямо тут, власник має підключити Нову Пошту в «Налаштуваннях».</p>
       )}
       {!o.trackingNumber && !w && byMarketplace && SENDABLE.includes(o.status) && (
@@ -129,7 +136,7 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
           ? <p className="text-sm text-slate-600">ТТН для цієї доставки створює сама Rozetka. Магазин закрито від змін, тому зробіть її в кабінеті Rozetka: номер з’явиться тут сам, а наклейку можна буде надрукувати звідси.</p>
           : <button className="btn-primary w-full" onClick={() => setCreating(true)}><FilePlus2 className="size-4" /> Створити ТТН</button>
       )}
-      {connecting && <SenderDialog onClose={() => setConnecting(false)} onSaved={() => setCreating(true)} />}
+      {connecting && <SenderDialog onClose={() => setConnecting(null)} onSaved={() => (connecting === 'print' ? setLabel(true) : setCreating(true))} />}
       {creating && byMarketplace && <MarketplaceWaybillForm order={o} onClose={() => { setCreating(false); refresh(); }} onPrint={() => { setCreating(false); refresh(); setLabel(true); }} />}
       {changing && own && <WaybillChange order={o} waybill={own} onClose={() => { setChanging(false); refresh(); }} />}
       {creating && !byMarketplace && <WaybillForm order={o} onClose={() => { setCreating(false); refresh(); }} onPrint={() => { setCreating(false); refresh(); setLabel(true); }} />}
@@ -153,7 +160,7 @@ export interface Made {
 export function WaybillDone({ made, onClose, onPrint }: { made: Made; onClose: () => void; onPrint: () => void }) {
   const copy = useCopy();
   return (
-    <Modal open onClose={onClose} title="ТТН створено" footer={<><button className="btn-secondary" onClick={onClose}>Закрити</button><button className="btn-primary" onClick={onPrint}><Printer className="size-4" /> Наклейка</button></>}>
+    <Modal open onClose={onClose} title="ТТН створено" footer={<><button className="btn-secondary" onClick={onClose}>Закрити</button><button className="btn-primary" onClick={onPrint}><Printer className="size-4" /> Друк ТТН</button></>}>
       <div className="flex items-center gap-2 text-lg font-semibold tabular">{made.number}<button className="btn-ghost p-1.5" aria-label="Скопіювати номер ТТН" onClick={() => void copy(made.number)}><Copy className="size-4" /></button></div>
       {made.warning ? <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{made.warning}</p> : <p className="mt-1 text-sm text-slate-600">Номер передано на маркетплейс.</p>}
     </Modal>
@@ -332,7 +339,7 @@ function LabelView({ orderId, size100, onClose }: { orderId: string; size100: bo
       open
       wide
       onClose={onClose}
-      title="Наклейка на посилку"
+      title="Друк ТТН"
       footer={url && <><a className="btn-secondary" href={url} target="_blank" rel="noreferrer">Відкрити окремо</a><button className="btn-primary max-md:hidden" onClick={() => frame.current?.contentWindow?.print()}><Printer className="size-4" /> Друкувати</button></>}
     >
       {label.error ? <ErrorNote error={label.error} /> : !url ? <Loading /> : (
