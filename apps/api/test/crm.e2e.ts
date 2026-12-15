@@ -326,6 +326,43 @@ describe('Dashboard', () => {
     expect((await api().get('/api/auth/me').set(auth(token)).expect(200)).body.splitChart).toBe(false);
   });
 
+  it('shows where the money went: refused parcels, commissions, sales below cost, stock that lies', async () => {
+    const { token } = await registerOrg(app);
+    const shopId = await connectShop(token);
+    const { organizationId } = await prisma.shop.findUniqueOrThrow({ where: { id: shopId } });
+    const rz = await prisma.shop.create({ data: { organizationId, marketplace: 'ROZETKA', name: 'R', credentialsEncrypted: 'x' } });
+    const old = new Date(Date.now() - 40 * 86_400_000);
+    const product = (sku: string, cost: number, stockOnHand = 0) => prisma.product.create({ data: { organizationId, sku, name: sku, cost, stockOnHand, createdAt: old } });
+    const [cheap, dear] = [await product('cheap', 10000), await product('dear', 50000)];
+    await product('lying', 1000, 5);
+    await product('new', 1000, 5).then((p) => prisma.product.update({ where: { id: p.id }, data: { createdAt: new Date() } }));
+    let seq = 0;
+    const order = (data: object, items: object[] = []) =>
+      prisma.order.create({ data: { organizationId, shopId, externalId: `l${++seq}`, number: `L-${seq}`, status: 'COMPLETED', customerName: 'Б', subtotal: 40000, total: 40000, placedAt: new Date(), ...data, items: { create: items as never } } });
+    const line = (p: { id: string }, total: number) => ({ name: 'Товар', quantity: 1, unitPrice: total, total, productId: p.id });
+    await order({ outcome: 'RECEIVED', commission: 5000 }, [line(cheap, 40000)]); // earns 25000
+    await order({ outcome: 'RECEIVED', commission: 2000 }, [line(dear, 40000)]); // loses 12000
+    await order({ status: 'CONFIRMED', outcome: 'NOT_COLLECTED', subtotal: 30000, total: 30000, trackingNumber: '20450000000001', parcelCost: 7000 });
+    await order({ status: 'RETURNED', outcome: 'NOT_COLLECTED', subtotal: 20000, total: 20000 }); // price unknown: the usual one
+    await order({ status: 'CANCELED', outcome: 'BUYER_CANCELED', subtotal: 10000, total: 10000 });
+    await order({ status: 'CANCELED', subtotal: 5000, total: 5000 });
+    await prisma.listing.create({ data: { organizationId, shopId: rz.id, externalId: 'g1', title: 'Сумка', price: 20000, status: 'ACTIVE', commissionBp: 1500 } });
+    await order({ shopId: rz.id, outcome: 'RECEIVED', subtotal: 20000, total: 20000 }, [{ name: 'Сумка', quantity: 1, unitPrice: 20000, total: 20000, externalId: 'g1' }]);
+
+    const { body } = await api().get('/api/dashboard?days=7').set(auth(token)).expect(200);
+    expect(body.commission).toBe(10000);
+    expect(body.losses).toEqual({
+      notCollected: { count: 2, received: 3, goods: 50000, delivery: 28000, guessed: 1, unknown: 0 },
+      canceled: { count: 2, byBuyer: 1, goods: 15000 },
+      commission: { amount: 10000, estimated: 3000 },
+      belowCost: { count: 1, amount: 12000, checked: 2 },
+      idle: { days: 30, count: 1, units: 5, value: 5000, withoutCost: 0 },
+      costsMissing: false,
+    });
+    const other = await registerOrg(app);
+    expect((await api().get('/api/dashboard?days=7').set(auth(other.token)).expect(200)).body.losses).toMatchObject({ belowCost: null, costsMissing: true, notCollected: { count: 0, delivery: 0 } });
+  });
+
   it('counts a calendar month by Kyiv days', async () => {
     const { token } = await registerOrg(app);
     const shopId = await connectShop(token);

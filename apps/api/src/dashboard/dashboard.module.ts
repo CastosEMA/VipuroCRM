@@ -9,6 +9,7 @@ import type { Marketplace } from '../generated/prisma/enums.js';
 import { INITIAL_ORDERS_DAYS } from '../marketplaces/marketplace.types.js';
 import { OPEN_STATUSES } from '../orders/order-status.js';
 import { HISTORY_KEY } from '../sync/sync.constants.js';
+import { losses } from './losses.js';
 
 const DAY = 86_400_000;
 const query = z.object({
@@ -27,9 +28,9 @@ export class DashboardService {
     const [since, until] = [kyivDayStart(from), kyivDayStart(addDays(to, 1))];
     const baseWhere = { organizationId, placedAt: { gte: since, lt: until } };
 
-    const [first, totals, byStatus, byShopRaw, shops, unread, lowStock, daily] = await Promise.all([
+    const [first, totals, byStatus, byShopRaw, shops, unread, lowStock, daily, lost] = await Promise.all([
       this.prisma.order.aggregate({ where: { organizationId }, _min: { placedAt: true } }),
-      this.prisma.order.aggregate({ where: { ...baseWhere, status: { notIn: [...EXCLUDED] } }, _sum: { total: true, commission: true }, _count: true }),
+      this.prisma.order.aggregate({ where: { ...baseWhere, status: { notIn: [...EXCLUDED] } }, _sum: { total: true }, _count: true }),
       this.prisma.order.groupBy({ by: ['status'], where: baseWhere, _count: true }),
       this.prisma.order.groupBy({ by: ['shopId'], where: { ...baseWhere, status: { notIn: [...EXCLUDED] } }, _sum: { total: true }, _count: true }),
       this.prisma.shop.findMany({ where: { organizationId }, select: { id: true, name: true, marketplace: true, status: true, lastError: true, createdAt: true, syncState: true } }),
@@ -45,6 +46,7 @@ export class DashboardService {
         WHERE o."organizationId" = ${organizationId}::uuid AND o."placedAt" >= ${since} AND o."placedAt" < ${until}
           AND o.status NOT IN ('CANCELED', 'RETURNED')
         GROUP BY 1, 2`,
+      losses(this.prisma, organizationId, since, until),
     ]);
 
     const openOrders = await this.prisma.order.count({ where: { organizationId, status: { in: [...OPEN_STATUSES] } } });
@@ -66,7 +68,9 @@ export class DashboardService {
       completeFrom: completeFrom && completeFrom > from ? completeFrom : null,
       orders: totals._count,
       revenue,
-      commission: totals._sum.commission ?? 0,
+      // With Rozetka's, which is only known from the listings.
+      commission: lost.commission.amount,
+      losses: lost,
       averageOrderValue: totals._count ? Math.round(revenue / totals._count) : 0,
       openOrders,
       unreadConversations: unread,

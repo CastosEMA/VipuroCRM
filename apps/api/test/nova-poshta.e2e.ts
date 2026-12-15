@@ -253,6 +253,17 @@ describe('Parcels', () => {
     expect((await t.fresh()).status).toBe('CONFIRMED');
   });
 
+  it('remembers the delivery price, also of a refused parcel that is no longer open', async () => {
+    const t = await sent();
+    await prisma.order.update({ where: { id: t.order.id }, data: { status: 'RETURNED', outcome: 'NOT_COLLECTED' } });
+    np.statuses = [{ Number: NUMBER, StatusCode: '102', Status: 'Відмова від отримання', RecipientDateTime: '', DocumentCost: '75.7' }];
+    await tracker.tick();
+    expect(await t.fresh()).toMatchObject({ parcelCost: 7570, status: 'RETURNED' });
+    await tracker.tick(later(2 * 24 * 60));
+    expect(np.calls).toHaveLength(1);
+    expect(prom.pushed).toEqual([]);
+  });
+
   it('completes a collected order once, where it is switched on', async () => {
     const t = await sent({ unlocked: true });
     await t.auto(true).expect(200);

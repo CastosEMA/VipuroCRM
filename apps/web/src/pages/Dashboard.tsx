@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Store } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { Losses, type LossesData } from '../components/Losses';
 import { MonthPicker } from '../components/MonthPicker';
 import { RevenueChart, type ChartDay } from '../components/RevenueChart';
 import { Empty, Loading, MarketplaceBadge, PageHeader, StatusBadge } from '../components/ui';
@@ -19,6 +20,7 @@ interface Summary {
   orders: number;
   revenue: number;
   commission: number;
+  losses: LossesData;
   averageOrderValue: number;
   openOrders: number;
   unreadConversations: number;
@@ -89,6 +91,8 @@ export function DashboardPage() {
             <Kpi label="В роботі зараз" value={String(data.openOrders)} to="/orders?status=NEW,CONFIRMED,PAID,SHIPPED" />
             <Kpi label="Непрочитані чати" value={String(data.unreadConversations)} to="/inbox" />
           </div>
+
+          <Losses data={data.losses} revenue={data.revenue} label={label} />
 
           <div className="grid gap-5 lg:grid-cols-2">
             <div className="card">

@@ -12,6 +12,9 @@ const RECHECK_MS = 25 * 60_000;
 const BATCH = 100;
 const MAX_PER_TICK = 1000;
 const MAX_AGE_DAYS = 60;
+/** Refused parcels are asked once a day for their price, for the losses in the overview. */
+const PRICE_AGE_DAYS = 365;
+const MAX_PRICES_PER_TICK = 200;
 
 interface Due {
   id: string;
@@ -73,7 +76,15 @@ export class ParcelTracker implements OnApplicationBootstrap, OnModuleDestroy {
         AND "trackingNumber" ~ '^[0-9]{14}$' AND ("deliveryProvider" = 'nova_poshta' OR "deliveryProvider" IS NULL)
         AND ("parcelNumber" IS DISTINCT FROM "trackingNumber" OR ("parcelReceivedAt" IS NULL AND ("parcelCheckedAt" IS NULL OR "parcelCheckedAt" < ${before})))
       ORDER BY "parcelCheckedAt" ASC NULLS FIRST LIMIT ${MAX_PER_TICK}`;
-    for (let i = 0; i < due.length; i += BATCH) await this.ask(due.slice(i, i + BATCH), now);
+    const unpriced = await this.prisma.$queryRaw<Due[]>`
+      SELECT id, "trackingNumber", "parcelNumber", "parcelCode" FROM "Order"
+      WHERE outcome = 'NOT_COLLECTED' AND "parcelCost" IS NULL AND "placedAt" > ${new Date(now.getTime() - PRICE_AGE_DAYS * 86_400_000)}
+        AND "trackingNumber" ~ '^[0-9]{14}$' AND ("deliveryProvider" = 'nova_poshta' OR "deliveryProvider" IS NULL)
+        AND ("parcelCheckedAt" IS NULL OR "parcelCheckedAt" < ${new Date(now.getTime() - 86_400_000)})
+      ORDER BY "parcelCheckedAt" ASC NULLS FIRST LIMIT ${MAX_PRICES_PER_TICK}`;
+    const ids = new Set(due.map((o) => o.id));
+    const all = [...due, ...unpriced.filter((o) => !ids.has(o.id))];
+    for (let i = 0; i < all.length; i += BATCH) await this.ask(all.slice(i, i + BATCH), now);
   }
 
   private async ask(batch: Due[], now: Date) {
@@ -86,6 +97,7 @@ export class ParcelTracker implements OnApplicationBootstrap, OnModuleDestroy {
       const code = Number(s?.StatusCode);
       if (!s || !code) continue;
       const sameParcel = o.parcelNumber === o.trackingNumber;
+      const cost = Math.round(Number(s.DocumentCost) * 100);
       const wasOnItsWay = sameParcel && o.parcelCode !== null;
       await this.prisma.order.updateMany({
         where: { id: o.id, trackingNumber: o.trackingNumber },
@@ -94,6 +106,7 @@ export class ParcelTracker implements OnApplicationBootstrap, OnModuleDestroy {
           parcelCode: code,
           parcelStatus: s.Status.slice(0, 300),
           parcelCheckedAt: now,
+          ...(cost > 0 ? { parcelCost: cost } : {}),
           // Without a date from Nova Poshta it is "just now" only if we saw this parcel on its way before.
           parcelReceivedAt: isCollected(code) ? (parseNpDate(s.RecipientDateTime) ?? (wasOnItsWay ? now : new Date(0))) : null,
           ...(sameParcel ? {} : { completeTries: 0 }),

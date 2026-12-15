@@ -567,6 +567,8 @@ model Order {
   parcelStatus      String?
   parcelReceivedAt  DateTime?
   parcelCheckedAt   DateTime?
+  /// Nova Poshta's price for delivering the parcel there, minor units. A refused one costs about as much again to come back.
+  parcelCost        Int?
   /// Attempts to complete the order by itself, see Shop.autoComplete.
   completeTries     Int           @default(0)
   createdAt         DateTime      @default(now())

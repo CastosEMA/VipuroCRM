@@ -31,6 +31,8 @@ export interface NpStatus {
   StatusCode: string;
   Status: string;
   RecipientDateTime?: string;
+  /** Delivery price in hryvnias, "75.7". */
+  DocumentCost?: string;
 }
 
 /**
