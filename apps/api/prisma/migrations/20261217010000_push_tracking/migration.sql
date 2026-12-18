@@ -1,0 +1,1 @@
+ALTER TABLE "Shop" ADD COLUMN "pushTracking" BOOLEAN NOT NULL DEFAULT false;

@@ -12,6 +12,8 @@ export class FakeNovaPoshtaApi extends NovaPoshtaApi {
   saveError: Error | null = null;
   /** The only key whose account has the parcel; empty = any. */
   labelKey = '';
+  /** The account's own waybills, as its list gives them. */
+  documents: Record<string, unknown>[] = [];
 
   of = (method: string) => this.calls.filter((c) => c.method === method);
 
@@ -43,9 +45,15 @@ export class FakeNovaPoshtaApi extends NovaPoshtaApi {
         return [{ Ref: 'doc-1', IntDocNumber: `2045160000${String(1000 + this.of(method).length)}`, CostOnSite: 107, EstimatedDeliveryDate: '16.12.2026' }];
       }
       case 'InternetDocument.update':
-        return [{ Ref: props.Ref, IntDocNumber: `2045160000${String(1000 + this.of('InternetDocument.save').length)}`, CostOnSite: 120, EstimatedDeliveryDate: '17.12.2026' }];
+        return [{ Ref: props.Ref, IntDocNumber: this.documents.find((d) => d.Ref === props.Ref)?.IntDocNumber ?? `2045160000${String(1000 + this.of('InternetDocument.save').length)}`, CostOnSite: 120, EstimatedDeliveryDate: '17.12.2026' }];
       case 'InternetDocument.delete':
         return [{ Ref: 'doc-1' }];
+      case 'Address.save':
+        return [{ Ref: 'address-1' }];
+      case 'Address.getStreet':
+        return [{ Ref: 'c0a1b2c3-0000-4000-8000-000000000001', Description: 'Тестова', StreetsType: 'вул.' }];
+      case 'InternetDocument.getDocumentList':
+        return this.documents;
       case 'TrackingDocument.getStatusDocuments':
         return this.statuses;
     }

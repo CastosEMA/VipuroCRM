@@ -201,7 +201,7 @@ describe('Waybills made by Rozetka', () => {
 });
 
 describe('Changing a Nova Poshta waybill', () => {
-  it('keeps the number, refuses another sender and a sum taken off', async () => {
+  it('keeps the number; another sender or a sum taken off make a new waybill', async () => {
     const t = await setup({ provider: 'nova_poshta' });
     const { id: senderId } = (await api().post('/api/nova-poshta/senders').set(t.h).send({ apiKey: KEY }).expect(201)).body;
     await api().patch(`/api/nova-poshta/senders/${senderId}`).set(t.h).send({ warehouseRef: BRANCH }).expect(200);
@@ -209,12 +209,20 @@ describe('Changing a Nova Poshta waybill', () => {
     await api().put(t.url).set(t.h).send(body).expect(404);
     const { number } = (await api().post(t.url).set(t.h).send(body).expect(201)).body;
     const res = await api().put(t.url).set(t.h).send({ ...body, warehouseRef: LOCKER, cod: 40000, phone: '0500000003' }).expect(200);
-    expect(res.body).toEqual({ number, warning: null });
+    expect(res.body).toEqual({ number, replaced: null, warning: null });
     expect(np.of('InternetDocument.update')[0]!.props).toMatchObject({ Ref: 'doc-1', RecipientAddress: LOCKER, ServiceType: 'WarehousePostomat', RecipientsPhone: '380500000003', BackwardDeliveryData: [{ RedeliveryString: '400' }] });
     expect(await t.fresh()).toMatchObject({ trackingNumber: number, waybill: { cod: 40000, recipientPhone: '380500000003', address: 'Дніпро, Поштомат №5001', form: { warehouseRef: LOCKER } } });
     expect(np.of('InternetDocument.save')).toHaveLength(1);
-    await api().put(t.url).set(t.h).send({ ...body, cod: 0 }).expect(400);
-    await api().put(t.url).set(t.h).send({ ...body, senderId: crypto.randomUUID() }).expect(400);
+    // An unknown sender is found out before anything is deleted.
+    await api().put(t.url).set(t.h).send({ ...body, senderId: crypto.randomUUID() }).expect(404);
+    expect(np.of('InternetDocument.delete')).toHaveLength(0);
+    const renewed = (await api().put(t.url).set(t.h).send({ ...body, cod: 0 }).expect(200)).body;
+    expect(renewed.replaced).toBe(number);
+    expect(renewed.number).not.toBe(number);
+    expect(np.of('InternetDocument.delete')[0]!.props).toEqual({ DocumentRefs: ['doc-1'] });
+    expect(np.of('InternetDocument.save')).toHaveLength(2);
+    expect(np.of('InternetDocument.save')[1]!.props).not.toHaveProperty('BackwardDeliveryData');
+    expect(await t.fresh()).toMatchObject({ trackingNumber: renewed.number, waybill: { cod: 0, number: renewed.number } });
     const u = await setup();
     await api().put(t.url).set(u.h).send(body).expect(404);
     expect(np.of('InternetDocument.update')).toHaveLength(1);

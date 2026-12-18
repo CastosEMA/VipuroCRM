@@ -197,6 +197,8 @@ model Shop {
   /// While true the CRM never changes prices, stock, statuses or tracking on the marketplace. Chat replies still go out. Only an owner unlocks.
   writeLocked          Boolean      @default(true)
   /// Opt-in: an order becomes COMPLETED on the marketplace once the buyer has collected the parcel.
+  /// Opt-in by the owner: a waybill number still goes to the marketplace while the shop is locked. Nothing else does.
+  pushTracking         Boolean      @default(false)
   autoComplete         Boolean      @default(false)
   /// Only parcels collected after this moment count, so switching it on never sweeps through old orders.
   autoCompleteSince    DateTime?

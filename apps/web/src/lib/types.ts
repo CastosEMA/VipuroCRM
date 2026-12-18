@@ -28,6 +28,8 @@ export interface ShopRef {
   marketplace: Marketplace;
   /** Sent only where the CRM could change something on the marketplace. */
   writeLocked?: boolean;
+  /** The owner lets waybill numbers through while the shop is locked. */
+  pushTracking?: boolean;
 }
 
 export interface SyncRun {
@@ -49,6 +51,7 @@ export interface Shop extends ShopRef {
   presetId: string | null;
   autoPushStock: boolean;
   writeLocked: boolean;
+  pushTracking: boolean;
   /** Orders become completed once the buyer collects the parcel. */
   autoComplete: boolean;
   /** null = the common Nova Poshta sender */
@@ -111,9 +114,22 @@ export interface OrderEvent {
 }
 
 /** What was typed in when the waybill was made. */
+/** A parcel brought to the door by a courier. */
+export interface Door {
+  cityRef: string;
+  cityName: string;
+  streetRef: string;
+  streetName: string;
+  house: string;
+  flat?: string;
+}
+
 export interface WaybillForm {
   senderId: string;
-  warehouseRef: string;
+  /** A branch or locker, or else `door`. */
+  warehouseRef?: string;
+  door?: Door;
+  codMode?: 'TRANSFER' | 'CONTROL';
   lastName: string;
   firstName: string;
   middleName?: string;

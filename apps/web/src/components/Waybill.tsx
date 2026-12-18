@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { api, apiBlob, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fmtMoney, fmtPhone, hasRole, parseMoney } from '../lib/format';
-import type { OrderDetail, OrderStatus, PostSender, Waybill } from '../lib/types';
+import type { Door, OrderDetail, OrderStatus, PostSender, Waybill } from '../lib/types';
 import { MarketplaceWaybillForm } from './MarketplaceWaybill';
 import { isNovaPoshta, ParcelState, Tracking } from './Carrier';
 import { parcelFields, parcelNumbers, ParcelSize, SenderDialog, senderLabel, useSenders } from './PostSender';
 import { ErrorNote, Field, Loading, Modal, useToast } from './ui';
-import { type Place, useDebounced, WarehousePicker } from './WarehousePicker';
+import { DoorPicker, type Place, useDebounced, WarehousePicker } from './WarehousePicker';
 
 const SENDABLE: OrderStatus[] = ['NEW', 'CONFIRMED', 'PAID', 'SHIPPED'];
 
@@ -19,6 +19,9 @@ interface Draft {
   middleName: string;
   phone: string;
   warehouse: Place | null;
+  /** The buyer asked for a courier. */
+  courier?: boolean;
+  door?: Door | null;
   address: string | null;
   declared: number;
   cod: number;
@@ -45,7 +48,7 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
   const { role } = useAuth();
   const senders = useSenders();
   /** What to go on with once Nova Poshta is connected. */
-  const [connecting, setConnecting] = useState<'create' | 'print' | null>(null);
+  const [connecting, setConnecting] = useState<'create' | 'print' | 'change' | null>(null);
   const [creating, setCreating] = useState(false);
   const [changing, setChanging] = useState(false);
   const [label, setLabel] = useState(false);
@@ -58,6 +61,15 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
     onSuccess: () => {
       refresh();
       toast(o.waybill?.state === 'CREATED' ? 'ТТН видалено в Новій Пошті' : 'Можна створити ТТН ще раз');
+    },
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  /** A waybill made in the marketplace's cabinet: found in the Nova Poshta account first, then changed like ours. */
+  const adopt = useMutation({
+    mutationFn: () => api(`/orders/${o.id}/waybill/adopt`, { method: 'POST' }),
+    onSuccess: async () => {
+      await qc.refetchQueries({ queryKey: ['order', o.id] });
+      setChanging(true);
     },
     onError: (e) => toast(errorMessage(e), 'error'),
   });
@@ -78,6 +90,12 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
   const byMarketplace = !np && Boolean(post?.creates.includes(carrier));
   const ours = own?.carrier === 'nova_poshta';
   const handedOver = o.parcelNumber === o.trackingNumber && o.parcelCode !== null && o.parcelCode > 3;
+  const foreign = npNumber && !w && !handedOver && SENDABLE.includes(o.status);
+  const changeForeign = () => {
+    if (connected) adopt.mutate();
+    else if (hasRole(role, 'ADMIN')) setConnecting('change');
+    else toast('Щоб змінювати ТТН, власник має підключити Нову Пошту в «Налаштуваннях»', 'error');
+  };
 
   return (
     <>
@@ -109,6 +127,7 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
               {canPrint && <button className="btn-secondary" onClick={print}><Printer className="size-4" /> Друк ТТН</button>}
               {npNumber && <a className="btn-secondary" href={`https://novaposhta.ua/tracking/${o.trackingNumber}`} target="_blank" rel="noreferrer"><ExternalLink className="size-4" /> Відстежити</a>}
               {ours && own?.form && !handedOver && <button className="btn-secondary" onClick={() => setChanging(true)}><Pencil className="size-4" /> Змінити</button>}
+              {foreign && senders.data && <button className="btn-secondary" disabled={adopt.isPending} onClick={changeForeign}><Pencil className="size-4" /> {adopt.isPending ? 'Шукаємо ТТН…' : 'Змінити'}</button>}
               {ours && !handedOver && (
                 <button className="btn-ghost text-red-600" disabled={remove.isPending} onClick={() => confirm('Видалити цю ТТН у Новій Пошті? Якщо номер уже є на маркетплейсі, там він залишиться.') && remove.mutate()}>Видалити ТТН</button>
               )}
@@ -136,7 +155,7 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
           ? <p className="text-sm text-slate-600">ТТН для цієї доставки створює сама Rozetka. Магазин закрито від змін, тому зробіть її в кабінеті Rozetka: номер з’явиться тут сам, а наклейку можна буде надрукувати звідси.</p>
           : <button className="btn-primary w-full" onClick={() => setCreating(true)}><FilePlus2 className="size-4" /> Створити ТТН</button>
       )}
-      {connecting && <SenderDialog shop={o.shop} onClose={() => setConnecting(null)} onSaved={() => (connecting === 'print' ? setLabel(true) : setCreating(true))} />}
+      {connecting && <SenderDialog shop={o.shop} onClose={() => setConnecting(null)} onSaved={() => (connecting === 'print' ? setLabel(true) : connecting === 'change' ? adopt.mutate() : setCreating(true))} />}
       {creating && byMarketplace && <MarketplaceWaybillForm order={o} onClose={() => { setCreating(false); refresh(); }} onPrint={() => { setCreating(false); refresh(); setLabel(true); }} />}
       {changing && own && <WaybillChange order={o} waybill={own} onClose={() => { setChanging(false); refresh(); }} />}
       {creating && !byMarketplace && <WaybillForm order={o} onClose={() => { setCreating(false); refresh(); }} onPrint={() => { setCreating(false); refresh(); setLabel(true); }} />}
@@ -155,6 +174,8 @@ const Line = ({ label, value }: { label: string; value: string }) => (
 export interface Made {
   number: string;
   warning: string | null;
+  /** The old number, when the change needed a new waybill. */
+  replaced?: string | null;
 }
 
 export function WaybillDone({ made, onClose, onPrint }: { made: Made; onClose: () => void; onPrint: () => void }) {
@@ -167,7 +188,7 @@ export function WaybillDone({ made, onClose, onPrint }: { made: Made; onClose: (
   );
 }
 
-/** The same form with what was sent before. The number stays, so nothing has to be told to the marketplace. */
+/** The same form with what was sent before. Usually the number stays; another sender or no cash on delivery make a new waybill. */
 function WaybillChange({ order, waybill, onClose }: { order: OrderDetail; waybill: Waybill; onClose: () => void }) {
   const toast = useToast();
   const senders = useSenders();
@@ -175,16 +196,27 @@ function WaybillChange({ order, waybill, onClose }: { order: OrderDetail; waybil
   const sender = senders.data?.find((s) => s.id === form.senderId);
   if (!senders.data) return <Modal open onClose={onClose} title="Змінити ТТН">{senders.error ? <ErrorNote error={senders.error} /> : <Loading />}</Modal>;
   if (!sender) return <Modal open onClose={onClose} title="Змінити ТТН"><p className="text-sm">Відправника цієї ТТН уже прибрано з CRM. Змініть її в кабінеті Нової Пошти.</p></Modal>;
-  const draft: Draft = { ...form, middleName: form.middleName ?? '', warehouse: { ref: form.warehouseRef, name: waybill.address }, address: null, contents: form.description };
+  const draft: Draft = {
+    ...form,
+    middleName: form.middleName ?? '',
+    warehouse: form.warehouseRef ? { ref: form.warehouseRef, name: waybill.address } : null,
+    courier: Boolean(form.door),
+    door: form.door ?? null,
+    // Not known in a way that can be sent again: shown to pick it once more.
+    address: form.warehouseRef || form.door ? null : waybill.address,
+    contents: form.description,
+  };
   return (
     <WaybillFields
       order={order}
       draft={draft}
-      senders={[sender]}
+      senders={senders.data}
       change={{ ...form, number: waybill.number ?? '' }}
       onClose={onClose}
       onDone={(r) => {
-        toast(r.warning ?? 'ТТН змінено', r.warning ? 'error' : undefined);
+        if (r.replaced) toast(`Створено нову ТТН ${r.number}, стару ${r.replaced} видалено`);
+        if (r.warning) toast(r.warning, 'error');
+        else if (!r.replaced) toast('ТТН змінено');
         onClose();
       }}
     />
@@ -216,6 +248,8 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
     middleName: draft.middleName,
     phone: draft.phone ? `+${draft.phone}` : '',
     warehouse: draft.warehouse,
+    courier: Boolean(draft.courier),
+    door: draft.door ?? null,
     declared: String(draft.declared / 100),
     paysHere: draft.cod > 0,
     cod: String((draft.cod || draft.declared) / 100),
@@ -224,14 +258,18 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
   const set = (patch: Partial<typeof f>) => setF((old) => ({ ...old, ...patch }));
   const parcel = {
     senderId: f.senderId,
-    warehouseRef: f.warehouse?.ref ?? '',
+    ...(f.courier ? { door: f.door ?? undefined } : { warehouseRef: f.warehouse?.ref ?? '' }),
+    // A waybill taken from elsewhere keeps its way of returning the money.
+    ...(change?.codMode && f.senderId === change.senderId ? { codMode: change.codMode } : {}),
     senderPays: f.senderPays,
     declared: parseMoney(f.declared),
     cod: f.paysHere ? parseMoney(f.cod) : 0,
     ...parcelNumbers(f),
   };
   const size = (v: number) => Number.isInteger(v) && v >= 1 && v <= 300;
-  const parcelOk = Boolean(sender?.ready && parcel.warehouseRef) && parcel.declared >= 100 && (!f.paysHere || parcel.cod > 0) && parcel.weightGrams >= 100 && parcel.weightGrams <= 30_000 && [parcel.lengthCm, parcel.widthCm, parcel.heightCm].every(size);
+  const parcelOk = Boolean(sender?.ready && (f.courier ? f.door : f.warehouse)) && parcel.declared >= 100 && (!f.paysHere || parcel.cod > 0) && parcel.weightGrams >= 100 && parcel.weightGrams <= 30_000 && [parcel.lengthCm, parcel.widthCm, parcel.heightCm].every(size);
+  /** Nova Poshta does not change these in a waybill, so the CRM makes a new one. */
+  const renew = Boolean(change && (f.senderId !== change.senderId || (change.cod > 0 && !f.paysHere)));
   const personOk = f.lastName.trim().length > 1 && f.firstName.trim().length > 1 && f.phone.replace(/\D/g, '').length >= 9 && f.description.trim().length > 2;
 
   const asked = useDebounced(JSON.stringify(parcel), 600);
@@ -259,7 +297,7 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
       wide
       onClose={create.isPending ? () => undefined : onClose}
       title={change ? `Змінити ТТН ${change.number}` : `Нова ТТН для ${order.number}`}
-      footer={<><button className="btn-secondary" disabled={create.isPending} onClick={onClose}>Назад</button><button className="btn-primary" disabled={!parcelOk || !personOk || create.isPending} onClick={() => create.mutate()}>{change ? (create.isPending ? 'Зберігаємо…' : 'Зберегти') : create.isPending ? 'Створюємо…' : 'Створити ТТН'}</button></>}
+      footer={<><button className="btn-secondary" disabled={create.isPending} onClick={onClose}>Назад</button><button className="btn-primary" disabled={!parcelOk || !personOk || create.isPending} onClick={() => create.mutate()}>{change ? (create.isPending ? 'Зберігаємо…' : renew ? 'Замінити ТТН' : 'Зберегти') : create.isPending ? 'Створюємо…' : 'Створити ТТН'}</button></>}
     >
       <div className="space-y-5">
         <div>
@@ -267,7 +305,6 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
             <select
               className="input"
               value={f.senderId}
-              disabled={Boolean(change)}
               onChange={(e) => {
                 const next = senders.find((s) => s.id === e.target.value);
                 if (next) set(bySender(next));
@@ -288,15 +325,21 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
           <Field label="По батькові"><input className="input" value={f.middleName} onChange={(e) => set({ middleName: e.target.value })} /></Field>
           <Field label="Телефон"><input className="input" inputMode="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
         </div>
-        <div>
-          <WarehousePicker label="Куди" value={f.warehouse} onChange={(warehouse) => set({ warehouse })} />
-          {draft.address && (!draft.warehouse || f.warehouse?.ref !== draft.warehouse.ref) && <p className="mt-1.5 text-xs text-slate-500">У замовленні: {draft.address}</p>}
+        <div className="space-y-2">
+          <div className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm" role="radiogroup" aria-label="Як доставити">
+            {([[false, 'У відділення чи поштомат'], [true, 'Кур’єром на адресу']] as const).map(([courier, text]) => (
+              <button key={text} type="button" role="radio" aria-checked={f.courier === courier} className={f.courier === courier ? 'flex-1 rounded-md bg-white px-3 py-1.5 font-medium shadow-sm' : 'flex-1 rounded-md px-3 py-1.5 text-slate-600'} onClick={() => set({ courier })}>{text}</button>
+            ))}
+          </div>
+          {f.courier
+            ? <DoorPicker value={f.door} onChange={(door) => set({ door })} />
+            : <WarehousePicker label="Куди" value={f.warehouse} onChange={(warehouse) => set({ warehouse })} />}
+          {draft.address && (f.courier || !draft.warehouse || f.warehouse?.ref !== draft.warehouse.ref) && <p className="mt-1.5 text-xs text-slate-500">{change ? 'Зараз у ТТН' : 'У замовленні'}: {draft.address}</p>}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <Field label="Післяплата, грн"><input className="input disabled:bg-slate-50 disabled:text-slate-400" inputMode="decimal" disabled={!f.paysHere} value={f.paysHere ? f.cod : ''} placeholder="немає" onChange={(e) => set({ cod: e.target.value })} /></Field>
-            <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.paysHere} disabled={Boolean(change?.cod)} onChange={(e) => set({ paysHere: e.target.checked })} /> Покупець платить за товар на пошті</label>
-            {Boolean(change?.cod) && <p className="mt-1 text-xs text-slate-500">Щоб зовсім прибрати післяплату, видаліть ТТН і створіть нову.</p>}
+            <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.paysHere} onChange={(e) => set({ paysHere: e.target.checked })} /> Покупець платить за товар на пошті</label>
             {f.paysHere && sender?.contactName && <p className="mt-1 text-xs text-slate-500">Гроші отримає: {sender.contactName}</p>}
             <p className="mt-1 text-xs text-slate-500">Оплата в замовленні: {order.paymentMethod ?? 'не вказано'}</p>
           </div>
@@ -316,6 +359,7 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
             {price.data.codFee !== null && <div className="mt-1 flex justify-between gap-3"><span>Комісія за післяплату, платить покупець</span><b className="tabular">{fmtMoney(price.data.codFee)}</b></div>}
           </div>
         )}
+        {renew && <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{f.senderId !== change!.senderId ? 'Відправника' : 'Зняти післяплату'} в готовій ТТН Нова Пошта не дає, тому CRM видалить ТТН {change!.number} і створить нову з новим номером. Стару наклейку, якщо вже надрукували, викиньте.</p>}
         <ErrorNote error={create.error ?? price.error} />
       </div>
     </Modal>

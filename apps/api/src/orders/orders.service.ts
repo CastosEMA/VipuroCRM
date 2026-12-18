@@ -95,7 +95,7 @@ export class OrdersService {
       where: { id, organizationId },
       omit: { raw: true },
       include: {
-        shop: { select: { id: true, name: true, marketplace: true, writeLocked: true } },
+        shop: { select: { id: true, name: true, marketplace: true, writeLocked: true, pushTracking: true } },
         customer: { select: { id: true, name: true, phone: true, email: true, _count: { select: { orders: true } } } },
         items: { include: { product: { select: { id: true, sku: true, name: true, cost: true, stockOnHand: true, stockReserved: true } } } },
         events: { orderBy: { createdAt: 'desc' } },
@@ -170,8 +170,8 @@ export class OrdersService {
     const order = await this.findOwned(auth.organizationId, id);
     const { shop, adapter, creds } = await this.shops.forShop(auth.organizationId, order.shopId);
     const provider = input.provider ?? order.deliveryProvider ?? null;
-    // A locked shop gets nothing: the number stays here, for the parcel's status and the sticker.
-    const local = shop.writeLocked;
+    // A locked shop gets nothing, unless its owner let numbers through: the number stays here, for the parcel's status and the sticker.
+    const local = shop.writeLocked && !shop.pushTracking;
     if (adapter.capabilities.tracking && !local) {
       try {
         await adapter.pushTracking(creds, order.externalId, input.trackingNumber, provider);

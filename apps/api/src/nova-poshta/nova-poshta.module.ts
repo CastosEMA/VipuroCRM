@@ -37,33 +37,59 @@ const settingsBody = z
     description: contents.nullable(),
   })
   .partial();
-const cityQuery = z.object({ q: z.string().trim().min(2).max(60) });
+const cityQuery = z.object({ q: z.string().trim().min(2).max(60), door: z.literal('1').optional() });
+const streetQuery = z.object({ cityRef: ref, q: z.string().trim().min(2).max(60) });
 const warehouseQuery = z.object({ cityRef: ref, q: z.string().trim().max(60).optional() });
 
-const parcelBody = z.object({
+const door = z.object({
+  cityRef: ref,
+  cityName: z.string().trim().min(2).max(120),
+  streetRef: ref,
+  streetName: z.string().trim().min(2).max(120),
+  house: z.string().trim().min(1).max(10),
+  flat: z.string().trim().max(10).optional(),
+});
+const parcelFields = z.object({
   senderId: z.uuid(),
-  warehouseRef: ref,
+  warehouseRef: ref.optional(),
+  door: door.optional(),
   senderPays: z.boolean(),
   declared: z.number().int().min(100).max(100_000_000),
   cod: z.number().int().min(0).max(100_000_000),
+  codMode: z.enum(['TRANSFER', 'CONTROL']).optional(),
   weightGrams,
   lengthCm: size,
   widthCm: size,
   heightCm: size,
 });
+const oneDestination = (v: { warehouseRef?: string; door?: unknown }) => Boolean(v.warehouseRef) !== Boolean(v.door);
+const parcelBody = parcelFields.refine(oneDestination, 'Виберіть відділення або адресу');
 const name = z.string().trim().min(2).max(60);
-const waybillBody = parcelBody.extend({
-  lastName: name,
-  firstName: name,
-  middleName: z.string().trim().max(60).optional(),
-  phone: z
-    .string()
-    .transform((v) => normalizePhone(v) ?? '')
-    .refine((v) => /^380\d{9}$/.test(v), 'Невірний номер телефону'),
-  description: contents,
-});
+const waybillBody = parcelFields
+  .extend({
+    lastName: name,
+    firstName: name,
+    middleName: z.string().trim().max(60).optional(),
+    phone: z
+      .string()
+      .transform((v) => normalizePhone(v) ?? '')
+      .refine((v) => /^380\d{9}$/.test(v), 'Невірний номер телефону'),
+    description: contents,
+  })
+  .refine(oneDestination, 'Виберіть відділення або адресу');
 /** The address is the one in the order; the sender is kept at the marketplace. */
-const marketplaceBody = waybillBody.omit({ senderId: true, warehouseRef: true });
+const marketplaceBody = parcelFields
+  .omit({ senderId: true, warehouseRef: true, door: true, codMode: true })
+  .extend({
+    lastName: name,
+    firstName: name,
+    middleName: z.string().trim().max(60).optional(),
+    phone: z
+      .string()
+      .transform((v) => normalizePhone(v) ?? '')
+      .refine((v) => /^380\d{9}$/.test(v), 'Невірний номер телефону'),
+    description: contents,
+  });
 
 @Controller('nova-poshta')
 export class NovaPoshtaController {
@@ -108,7 +134,12 @@ export class NovaPoshtaController {
 
   @Get('cities')
   cities(@Query(new ZodPipe(cityQuery)) q: z.infer<typeof cityQuery>) {
-    return this.senders.cities(q.q);
+    return this.senders.cities(q.q, Boolean(q.door));
+  }
+
+  @Get('streets')
+  streets(@Query(new ZodPipe(streetQuery)) q: z.infer<typeof streetQuery>) {
+    return this.senders.streets(q.cityRef, q.q);
   }
 
   @Get('warehouses')
@@ -140,6 +171,13 @@ export class WaybillsController {
   @Put()
   change(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(waybillBody)) body: z.infer<typeof waybillBody>) {
     return this.waybills.change(auth, id, body);
+  }
+
+  /** A waybill made in the marketplace's cabinet becomes one that can be changed here. */
+  @Post('adopt')
+  @HttpCode(200)
+  adopt(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.waybills.adopt(auth, id);
   }
 
   /** Posts that only the marketplace itself can make a waybill for. */

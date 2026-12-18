@@ -21,6 +21,7 @@ const PUBLIC_SELECT = {
   presetId: true,
   autoPushStock: true,
   writeLocked: true,
+  pushTracking: true,
   autoComplete: true,
   postSenderId: true,
   createdAt: true,
@@ -80,7 +81,7 @@ export class ShopsService {
     return shop;
   }
 
-  async update(auth: AuthContext, id: string, input: { name?: string; syncEnabled?: boolean; credentials?: unknown; presetId?: string | null; autoPushStock?: boolean; writeLocked?: boolean; autoComplete?: boolean; postSenderId?: string | null }) {
+  async update(auth: AuthContext, id: string, input: { name?: string; syncEnabled?: boolean; credentials?: unknown; presetId?: string | null; autoPushStock?: boolean; writeLocked?: boolean; autoComplete?: boolean; pushTracking?: boolean; postSenderId?: string | null }) {
     const current = await this.prisma.shop.findFirst({ where: { id, organizationId: auth.organizationId } });
     if (!current) throw new NotFoundException('Shop not found');
     const data: Record<string, unknown> = {};
@@ -101,6 +102,10 @@ export class ShopsService {
       data.writeLocked = input.writeLocked;
       // So that unlocking later never silently resumes what worked by itself.
       if (input.writeLocked) Object.assign(data, { autoPushStock: false, autoComplete: false });
+    }
+    if (input.pushTracking !== undefined) {
+      if (input.pushTracking && !hasRole(auth.role, 'OWNER')) throw new ForbiddenException('Дозволити передавати номери ТТН може лише власник');
+      data.pushTracking = input.pushTracking;
     }
     if (input.autoPushStock !== undefined) {
       if (input.autoPushStock && locked) throw new BadRequestException('Магазин закрито від змін. Спершу власник має його відкрити.');
@@ -125,7 +130,7 @@ export class ShopsService {
       action: 'shop.updated',
       entityType: 'Shop',
       entityId: id,
-      data: { name: input.name, syncEnabled: input.syncEnabled, presetId: input.presetId, autoPushStock: input.autoPushStock, writeLocked: input.writeLocked, autoComplete: input.autoComplete, postSenderId: input.postSenderId, credentialsChanged: input.credentials !== undefined },
+      data: { name: input.name, syncEnabled: input.syncEnabled, presetId: input.presetId, autoPushStock: input.autoPushStock, writeLocked: input.writeLocked, autoComplete: input.autoComplete, pushTracking: input.pushTracking, postSenderId: input.postSenderId, credentialsChanged: input.credentials !== undefined },
     });
     await this.scheduler.ensure(shop);
     return shop;

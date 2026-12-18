@@ -82,6 +82,19 @@ export class PostSendersService {
     return [...new Set(sorted.map((s) => this.crypto.decrypt(s.apiKeyEncrypted)))];
   }
 
+  /** Every sender with its key, the given ones first; one per key. */
+  async withKeys(organizationId: string, first: (string | null | undefined)[]) {
+    const all = await this.prisma.postSender.findMany({ where: { organizationId }, orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] });
+    const sorted = [...first.flatMap((id) => all.filter((s) => s.id === id)), ...all];
+    const seen = new Set<string>();
+    return sorted.flatMap((s) => {
+      const apiKey = this.crypto.decrypt(s.apiKeyEncrypted);
+      if (seen.has(apiKey)) return [];
+      seen.add(apiKey);
+      return [{ ...s, apiKey }];
+    });
+  }
+
   /** With a new key, or with the key of a sender already here (the same account, another branch). */
   async create(auth: AuthContext, input: { apiKey?: string; keyOf?: string; name?: string }) {
     const { organizationId } = auth;
@@ -178,15 +191,22 @@ export class PostSendersService {
   }
 
   // ── Directories, public ──
-  async cities(q: string) {
+  /** Towns with a branch; for a courier, any town Nova Poshta delivers to. */
+  async cities(q: string, door = false) {
     const [found] = await this.read<{ Addresses?: { Present: string; DeliveryCity: string; Warehouses: number }[] }>('Address', 'searchSettlements', { CityName: q, Limit: '20', Page: '1' });
-    return (found?.Addresses ?? []).filter((a) => a.DeliveryCity && Number(a.Warehouses) > 0).map((a) => ({ ref: a.DeliveryCity, name: a.Present }));
+    return (found?.Addresses ?? []).filter((a) => a.DeliveryCity && (door || Number(a.Warehouses) > 0)).map((a) => ({ ref: a.DeliveryCity, name: a.Present }));
   }
 
   async warehouses(cityRef: string, q: string) {
     const digits = q.match(/^№?\s*(\d+)$/)?.[1];
     const rows = await this.read<NpWarehouse>('Address', 'getWarehouses', { CityRef: cityRef, ...(digits ? { WarehouseId: digits } : q ? { FindByString: q } : {}), Limit: '50', Page: '1', Language: 'UA' });
     return rows.map((w) => ({ ref: w.Ref, name: w.Description }));
+  }
+
+  /** Streets of a town, for a parcel brought to the door. */
+  async streets(cityRef: string, q: string) {
+    const rows = await this.read<{ Ref: string; Description: string; StreetsType?: string }>('Address', 'getStreet', { CityRef: cityRef, FindByString: q, Page: '1', Limit: '30' });
+    return rows.map((r) => ({ ref: r.Ref, name: [r.StreetsType, r.Description?.trim()].filter(Boolean).join(' ') }));
   }
 
   async warehouse(ref: string): Promise<NpWarehouse | null> {

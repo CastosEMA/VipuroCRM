@@ -1,27 +1,41 @@
-import { BadGatewayException, BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { toMinor } from '../common/money.js';
+import { normalizePhone } from '../common/phone.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { type MadeMarketplaceWaybill, MarketplaceError, type MarketplaceWaybillInput, type PostCarrier, ShopLockedError } from '../marketplaces/marketplace.types.js';
 import { Prisma } from '../generated/prisma/client.js';
-import type { OrderStatus } from '../generated/prisma/enums.js';
+import type { CodMode, OrderStatus } from '../generated/prisma/enums.js';
 import { ShopCredentialsService } from '../shops/shop-credentials.service.js';
 import { NovaPoshtaApi, NovaPoshtaError, type NpWarehouse } from './nova-poshta.api.js';
-import { isNpNumber, kyivDate, paysOnDelivery, recipientOf } from './nova-poshta.rules.js';
+import { isNpNumber, kyivDate, paysOnDelivery, recipientOf, splitName } from './nova-poshta.rules.js';
 import { npFailure, PostSendersService } from './post-senders.service.js';
 
 const SENDABLE: readonly OrderStatus[] = ['NEW', 'CONFIRMED', 'PAID', 'SHIPPED'];
 /** A claim this old belongs to a request that died half way. */
 const STALE_MS = 3 * 60_000;
 
+/** A parcel brought to the door by a courier. */
+export interface Door {
+  cityRef: string;
+  cityName: string;
+  streetRef: string;
+  streetName: string;
+  house: string;
+  flat?: string;
+}
 export interface ParcelInput {
   senderId: string;
-  warehouseRef: string;
+  /** A branch or a parcel locker, or else `door`. */
+  warehouseRef?: string;
+  door?: Door;
   senderPays: boolean;
   /** Minor units. */
   declared: number;
   cod: number;
+  /** How the money comes back; the sender's own way unless the waybill was made with another one. */
+  codMode?: CodMode;
   weightGrams: number;
   lengthCm: number;
   widthCm: number;
@@ -36,6 +50,39 @@ export interface WaybillInput extends ParcelInput {
 }
 
 type Sender = Awaited<ReturnType<PostSendersService['withKey']>>;
+/** Where the parcel goes, as Nova Poshta needs it. */
+interface Place {
+  cityRef: string;
+  serviceType: string;
+  name: string;
+  warehouseRef?: string;
+  door?: Door;
+}
+/** What Nova Poshta tells the account a waybill belongs to; every field may be missing. */
+interface FoundDocument {
+  Ref?: string;
+  IntDocNumber?: string;
+  StatusCode?: string;
+  WarehouseRecipientRef?: string;
+  WarehouseRecipient?: string;
+  CityRecipient?: string;
+  RecipientFullName?: string;
+  RecipientFullNameEW?: string;
+  PhoneRecipient?: string;
+  RecipientContactPhone?: string;
+  RedeliverySum?: string | number;
+  AfterpaymentOnGoodsCost?: string | number;
+  AnnouncedPrice?: string | number;
+  Cost?: string | number;
+  DocumentWeight?: string | number;
+  Weight?: string | number;
+  CargoDescriptionString?: string;
+  Description?: string;
+  PayerType?: string;
+  ServiceType?: string;
+  DocumentCost?: string | number;
+}
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 interface SavedDocument {
   Ref: string;
   IntDocNumber: string;
@@ -46,6 +93,7 @@ interface SavedDocument {
 /** Minor units -> "1399" or "1399.5", as Nova Poshta takes it. */
 const uah = (minor: number) => String(minor / 100);
 const placeOf = (w: NpWarehouse) => `${w.CityDescription}, ${w.Description}`;
+const doorOf = (d: Door) => `${d.cityName.replace(/^м\. /, '').split(',')[0]}, ${d.streetName}, ${d.house}${d.flat ? `, кв. ${d.flat}` : ''}`;
 const costOf = (d: SavedDocument) => ({ deliveryCost: toMinor(d.CostOnSite) || null, estimatedDate: d.EstimatedDeliveryDate || null });
 
 /** What the order card shows, and the form to open again for a change. */
@@ -90,6 +138,8 @@ export class WaybillsService {
       warehouse: w && { ref: w.Ref, name: `${w.CityDescription}, ${w.Description}` },
       /** As the marketplace wrote it, to compare with. */
       address: order.deliveryAddress,
+      /** The buyer asked for a courier, so the form starts with the address. */
+      courier: /кур.?єр|адресн/i.test(order.deliveryMethod ?? ''),
       declared: goods,
       cod: paysOnDelivery(order) ? goods : 0,
       /** Unless the sender has a text of their own. */
@@ -100,7 +150,7 @@ export class WaybillsService {
   async price(organizationId: string, orderId: string, input: ParcelInput) {
     await this.order(organizationId, orderId);
     const sender = await this.senders.withKey(organizationId, input.senderId);
-    const w = await this.destination(input.warehouseRef);
+    const w = await this.destination(input);
     try {
       return await this.quote(sender, w, input);
     } catch (err) {
@@ -115,8 +165,8 @@ export class WaybillsService {
     if (!sender.senderRef || !sender.contactRef || !sender.contactPhone || !sender.cityRef || !sender.warehouseRef) {
       throw new BadRequestException(`Для відправника «${sender.name}» виберіть людину й відділення.`);
     }
-    const w = await this.destination(input.warehouseRef);
-    const claim = await this.claim(auth, orderId, { ...shown(input), address: placeOf(w), postSenderId: sender.id, senderName: sender.name });
+    const w = await this.destination(input);
+    const claim = await this.claim(auth, orderId, { ...shown(input), address: w.name, postSenderId: sender.id, senderName: sender.name });
 
     let saved: SavedDocument;
     const step = { saving: false };
@@ -142,12 +192,11 @@ export class WaybillsService {
     const waybill = await this.prisma.waybill.findUnique({ where: { orderId } });
     if (!waybill || waybill.state !== 'CREATED' || !waybill.documentRef || waybill.number !== order.trackingNumber) throw new NotFoundException('Накладну не знайдено');
     if (!waybill.postSenderId) throw new BadRequestException('Відправника цієї ТТН уже прибрано з CRM. Змініть її в кабінеті Нової Пошти.');
-    // Another account cannot change it.
-    if (input.senderId !== waybill.postSenderId) throw new BadRequestException('Відправника в готовій ТТН змінити не можна. Видаліть її і створіть нову.');
-    // Their docs do not say that a sum left out is taken off, and the buyer would pay twice.
-    if (waybill.cod > 0 && input.cod === 0) throw new BadRequestException('Щоб прибрати післяплату, видаліть ТТН і створіть нову.');
+    // Another account cannot change it, and Nova Poshta's docs do not say that a sum left out is taken off: the buyer
+    // would pay twice. Both get a new waybill instead.
+    if (input.senderId !== waybill.postSenderId || (waybill.cod > 0 && input.cod === 0)) return this.replace(auth, orderId, waybill.number ?? '', input);
     const sender = await this.senders.withKey(auth.organizationId, waybill.postSenderId);
-    const w = await this.destination(input.warehouseRef);
+    const w = await this.destination(input);
     const step = { saving: false };
     let saved: SavedDocument;
     try {
@@ -159,13 +208,137 @@ export class WaybillsService {
     }
     const number = String(saved.IntDocNumber);
     await this.prisma.$transaction(async (tx) => {
-      await tx.waybill.update({ where: { id: waybill.id }, data: { ...shown(input), address: placeOf(w), number, documentRef: saved.Ref, codFee: null, ...costOf(saved) } });
+      await tx.waybill.update({ where: { id: waybill.id }, data: { ...shown(input), address: w.name, number, documentRef: saved.Ref, codFee: null, ...costOf(saved) } });
       if (number !== order.trackingNumber) await tx.order.update({ where: { id: orderId }, data: { trackingNumber: number } });
       await tx.orderEvent.create({ data: { orderId, userId: auth.userId, type: 'TRACKING_SET', data: { trackingNumber: number, provider: 'nova_poshta', source: 'change' } } });
       await this.audit.record(auth, { action: 'waybill.changed', entityType: 'Order', entityId: orderId, data: { number } }, tx);
     });
     await this.saveCodFee(waybill.id, sender, w, input);
-    return { number, warning: number === order.trackingNumber ? null : await this.tellMarketplace(auth.organizationId, order, number) };
+    return { number, replaced: null, warning: number === order.trackingNumber ? null : await this.tellMarketplace(auth.organizationId, order, number) };
+  }
+
+  /** The old waybill goes first: if it cannot (the parcel is already handed over), nothing changes. */
+  private async replace(auth: AuthContext, orderId: string, old: string, input: WaybillInput) {
+    // What would stop the new one is checked while the old one is still there.
+    const sender = await this.senders.withKey(auth.organizationId, input.senderId);
+    if (!sender.senderRef || !sender.contactRef || !sender.contactPhone || !sender.cityRef || !sender.warehouseRef) {
+      throw new BadRequestException(`Для відправника «${sender.name}» виберіть людину й відділення.`);
+    }
+    await this.destination(input);
+    await this.remove(auth, orderId);
+    try {
+      return { ...(await this.create(auth, orderId, input)), replaced: old };
+    } catch (err) {
+      if (!(err instanceof HttpException)) throw err;
+      const message = `Стару ТТН ${old} видалено, а нову створити не вдалося. ${err.message}`;
+      throw err instanceof BadGatewayException ? new BadGatewayException(message) : new BadRequestException(message);
+    }
+  }
+
+  /**
+   * A waybill made elsewhere, e.g. in the marketplace's cabinet, found in one of the connected Nova Poshta accounts so
+   * that it can be changed here. Nothing changes at Nova Poshta.
+   */
+  async adopt(auth: AuthContext, orderId: string) {
+    const order = await this.order(auth.organizationId, orderId, true);
+    const number = order.trackingNumber;
+    if (!isNpNumber(number)) throw new BadRequestException('У замовленні немає ТТН Нової Пошти.');
+    const existing = await this.prisma.waybill.findUnique({ where: { orderId } });
+    if (existing?.state === 'CREATED' && existing.number === number && existing.documentRef) return { number };
+    if (existing) throw new ConflictException(`У замовленні вже є інша ТТН, створена в CRM${existing.number ? ` (${existing.number})` : ''}. Видаліть її, перш ніж брати цю.`);
+    const current = await this.senders.forShop(auth.organizationId, order.shopId);
+    const accounts = await this.senders.withKeys(auth.organizationId, [current?.id]);
+    if (!accounts.length) throw new BadRequestException('Спершу підключіть Нову Пошту.');
+    let found: { sender: Sender; doc: FoundDocument } | null = null;
+    for (const sender of accounts) {
+      const doc = await this.find(sender, number, order.placedAt);
+      if (doc) {
+        found = { sender, doc };
+        break;
+      }
+    }
+    if (!found) {
+      throw new BadRequestException('Цієї ТТН немає серед ТТН підключених кабінетів Нової Пошти. Мабуть, її створено в іншому кабінеті: додайте його ключ у «Налаштуваннях», і тоді її можна буде змінювати тут.');
+    }
+    const { sender, doc } = found;
+    const status = Number(doc.StatusCode ?? 1);
+    if (status === 2) throw new BadRequestException('Цю ТТН уже видалено в Новій Пошті.');
+    if (status > 3) throw new BadRequestException('Посилку вже передано Новій Пошті, тому змінити ТТН не можна.');
+
+    const person = recipientOf(order);
+    const npName = (doc.RecipientFullNameEW || doc.RecipientFullName || '').trim();
+    // "Іванов І." is no name to send again.
+    const name = npName.split(/\s+/).length >= 2 && !npName.includes('.') ? splitName(npName) : person;
+    const afterpay = toMinor(doc.AfterpaymentOnGoodsCost);
+    const redelivery = toMinor(doc.RedeliverySum);
+    const goods = Math.min(order.subtotal, order.total);
+    const kg = Number(doc.DocumentWeight ?? doc.Weight);
+    const toDoor = /Doors$/.test(doc.ServiceType ?? '');
+    // Without it in the answer, the branch the buyer chose in the order.
+    const warehouseRef = toDoor ? undefined : doc.WarehouseRecipientRef && UUID.test(doc.WarehouseRecipientRef) ? doc.WarehouseRecipientRef : (person.warehouseRef ?? undefined);
+    const form: WaybillInput = {
+      senderId: sender.id,
+      ...(warehouseRef ? { warehouseRef } : {}),
+      senderPays: doc.PayerType === 'Sender',
+      declared: toMinor(doc.AnnouncedPrice ?? doc.Cost) || goods,
+      cod: redelivery || afterpay,
+      codMode: afterpay && !redelivery ? 'CONTROL' : 'TRANSFER',
+      weightGrams: kg > 0 ? Math.min(30_000, Math.max(100, Math.round(kg * 1000))) : sender.weightGrams,
+      lengthCm: sender.lengthCm,
+      widthCm: sender.widthCm,
+      heightCm: sender.heightCm,
+      lastName: name.lastName,
+      firstName: name.firstName,
+      middleName: name.middleName,
+      phone: normalizePhone(doc.PhoneRecipient ?? doc.RecipientContactPhone) ?? person.phone,
+      description: (doc.CargoDescriptionString || doc.Description || order.items[0]?.name || 'Товар').slice(0, 100).trim(),
+    };
+    const address = doc.WarehouseRecipient ? [doc.CityRecipient, doc.WarehouseRecipient].filter(Boolean).join(', ') : (order.deliveryAddress ?? '—');
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.waybill.create({
+          data: {
+            organizationId: auth.organizationId,
+            orderId,
+            state: 'CREATED',
+            carrier: 'nova_poshta',
+            number,
+            documentRef: doc.Ref,
+            ...shown(form),
+            address,
+            postSenderId: sender.id,
+            senderName: sender.name,
+            deliveryCost: toMinor(doc.DocumentCost) || null,
+            createdById: auth.userId,
+          },
+        });
+        await this.audit.record(auth, { action: 'waybill.adopted', entityType: 'Order', entityId: orderId, data: { number } }, tx);
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException('Цю ТТН уже беруть у CRM. Оновіть сторінку.');
+      throw err;
+    }
+    return { number };
+  }
+
+  /** Only the account's own list proves it is its waybill; the tracking adds what the list may lack. */
+  private async find(sender: Sender, number: string, placedAt: Date): Promise<FoundDocument | null> {
+    const day = 86_400_000;
+    const from = new Date(Math.max(placedAt.getTime() - day, Date.now() - 90 * day));
+    try {
+      const list = await this.api.call<FoundDocument>(sender.apiKey, 'InternetDocument', 'getDocumentList', { DateTimeFrom: kyivDate(from), DateTimeTo: kyivDate(new Date(Date.now() + day)), GetFullList: '1' });
+      const own = list.find((d) => String(d.IntDocNumber) === number);
+      if (!own?.Ref) return null;
+      const [tracked] = await this.api
+        .call<FoundDocument>(sender.apiKey, 'TrackingDocument', 'getStatusDocuments', { Documents: [{ DocumentNumber: number, Phone: sender.contactPhone ?? '' }] })
+        .catch(() => []);
+      const details = Object.fromEntries(Object.entries(tracked ?? {}).filter(([, v]) => v !== '' && v !== null && v !== undefined));
+      return { ...own, ...details, Ref: own.Ref };
+    } catch (err) {
+      // A key that stopped working is just not the account.
+      if (err instanceof NovaPoshtaError && err.refused) return null;
+      throw npFailure(err);
+    }
   }
 
   // ── Waybills the marketplace makes itself ──
@@ -222,7 +395,7 @@ export class WaybillsService {
   }
 
   /** Saves a waybill at Nova Poshta: a new one, or the given one with other data. */
-  private async document(sender: Sender, w: NpWarehouse, input: WaybillInput, orderNumber: string, step: { saving: boolean }, ref?: string): Promise<SavedDocument> {
+  private async document(sender: Sender, w: Place, input: WaybillInput, orderNumber: string, step: { saving: boolean }, ref?: string): Promise<SavedDocument> {
     const [recipient] = await this.api.call<{ Ref: string; ContactPerson?: { data?: { Ref: string }[] } }>(sender.apiKey, 'Counterparty', 'save', {
       CounterpartyProperty: 'Recipient',
       CounterpartyType: 'PrivatePerson',
@@ -234,6 +407,12 @@ export class WaybillsService {
     });
     const contactRef = recipient?.ContactPerson?.data?.[0]?.Ref;
     if (!recipient || !contactRef) throw new NovaPoshtaError('Нова Пошта не прийняла отримувача. Перевірте ім’я та телефон.', true);
+    let address = w.warehouseRef;
+    if (w.door) {
+      const [saved] = await this.api.call<{ Ref: string }>(sender.apiKey, 'Address', 'save', { CounterpartyRef: recipient.Ref, StreetRef: w.door.streetRef, BuildingNumber: w.door.house, Flat: w.door.flat ?? '', Note: '' });
+      if (!saved?.Ref) throw new NovaPoshtaError('Нова Пошта не прийняла адресу. Перевірте вулицю й будинок.', true);
+      address = saved.Ref;
+    }
     step.saving = true;
     const [doc] = await this.api.call<SavedDocument>(
       sender.apiKey,
@@ -253,10 +432,10 @@ export class WaybillsService {
         Recipient: recipient.Ref,
         ContactRecipient: contactRef,
         RecipientsPhone: input.phone,
-        RecipientAddress: w.Ref,
+        RecipientAddress: address,
         // So that the order can be found in the Nova Poshta cabinet too.
         InfoRegClientBarcodes: orderNumber,
-        ...this.cod(sender, input.cod),
+        ...this.cod(input.codMode ?? sender.codMode, input.cod),
       },
       { write: true },
     );
@@ -281,7 +460,7 @@ export class WaybillsService {
   }
 
   /** Nice to know, not worth failing for. */
-  private async saveCodFee(id: string, sender: Sender, w: NpWarehouse, input: ParcelInput) {
+  private async saveCodFee(id: string, sender: Sender, w: Place, input: ParcelInput) {
     if (input.cod <= 0) return;
     const codFee = await this.quote(sender, w, input).then((q) => q.codFee, () => null);
     if (codFee !== null) await this.prisma.waybill.updateMany({ where: { id }, data: { codFee } });
@@ -365,7 +544,7 @@ export class WaybillsService {
   private async tellMarketplace(organizationId: string, order: { shopId: string; externalId: string }, number: string): Promise<string | null> {
     const { shop, adapter, creds } = await this.shops.forShop(organizationId, order.shopId);
     if (!adapter.capabilities.tracking) return null;
-    if (shop.writeLocked) return `Магазин «${shop.name}» закрито від змін, тому впишіть цей номер у кабінеті маркетплейсу самі.`;
+    if (shop.writeLocked && !shop.pushTracking) return `Магазин «${shop.name}» закрито від змін, тому номер ТТН лишився тільки в CRM. Впишіть його в кабінеті маркетплейсу або дозвольте передавати номери ТТН у «Магазинах».`;
     try {
       await adapter.pushTracking(creds, order.externalId, number, 'nova_poshta');
       return null;
@@ -374,18 +553,18 @@ export class WaybillsService {
     }
   }
 
-  private cod(sender: Sender, cod: number) {
+  private cod(mode: CodMode, cod: number) {
     if (cod <= 0) return {};
-    if (sender.codMode === 'CONTROL') return { AfterpaymentOnGoodsCost: uah(cod) };
+    if (mode === 'CONTROL') return { AfterpaymentOnGoodsCost: uah(cod) };
     return { BackwardDeliveryData: [{ PayerType: 'Recipient', CargoType: 'Money', RedeliveryString: uah(cod) }] };
   }
 
-  private parcel(sender: Sender, w: NpWarehouse, p: ParcelInput) {
+  private parcel(sender: Sender, w: Place, p: ParcelInput) {
     const weight = String(p.weightGrams / 1000);
     return {
       CitySender: sender.cityRef,
-      CityRecipient: w.CityRef,
-      ServiceType: w.CategoryOfWarehouse === 'Postomat' ? 'WarehousePostomat' : 'WarehouseWarehouse',
+      CityRecipient: w.cityRef,
+      ServiceType: w.serviceType,
       CargoType: 'Parcel',
       SeatsAmount: '1',
       Weight: weight,
@@ -394,8 +573,8 @@ export class WaybillsService {
     };
   }
 
-  private async quote(sender: Sender, w: NpWarehouse, p: ParcelInput) {
-    const transfer = p.cod > 0 && sender.codMode === 'TRANSFER';
+  private async quote(sender: Sender, w: Place, p: ParcelInput) {
+    const transfer = p.cod > 0 && (p.codMode ?? sender.codMode) === 'TRANSFER';
     const [q] = await this.api.call<{ Cost?: number | string; CostRedelivery?: number | string }>(sender.apiKey, 'InternetDocument', 'getDocumentPrice', {
       ...this.parcel(sender, w, p),
       ...(transfer ? { RedeliveryCalculate: { CargoType: 'Money', Amount: uah(p.cod) } } : {}),
@@ -403,10 +582,11 @@ export class WaybillsService {
     return { delivery: q?.Cost == null ? null : toMinor(Number(q.Cost)), codFee: transfer && q?.CostRedelivery ? toMinor(Number(q.CostRedelivery)) : null };
   }
 
-  private async destination(ref: string) {
-    const w = await this.senders.warehouse(ref);
+  private async destination(p: { warehouseRef?: string; door?: Door }): Promise<Place> {
+    if (p.door) return { cityRef: p.door.cityRef, serviceType: 'WarehouseDoors', name: doorOf(p.door), door: p.door };
+    const w = p.warehouseRef ? await this.senders.warehouse(p.warehouseRef) : null;
     if (!w) throw new BadRequestException('Нова Пошта не знає такого відділення. Виберіть інше.');
-    return w;
+    return { cityRef: w.CityRef, serviceType: w.CategoryOfWarehouse === 'Postomat' ? 'WarehousePostomat' : 'WarehouseWarehouse', name: placeOf(w), warehouseRef: w.Ref };
   }
 
   private async order(organizationId: string, id: string, withRaw = false) {

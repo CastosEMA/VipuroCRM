@@ -20,6 +20,7 @@ const updateShop = z.object({
   autoPushStock: z.boolean().optional(),
   writeLocked: z.boolean().optional(),
   autoComplete: z.boolean().optional(),
+  pushTracking: z.boolean().optional(),
   /** null = the common sender */
   postSenderId: z.uuid().nullable().optional(),
 });
