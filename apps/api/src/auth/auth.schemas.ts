@@ -29,4 +29,5 @@ export const resetPasswordSchema = z.object({ token: z.string().min(20).max(200)
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const preferencesSchema = z.object({ splitChart: z.boolean() });
+export const preferencesSchema = z.object({ splitChart: z.boolean().optional(), showReturns: z.boolean().optional() });
+export type Preferences = z.infer<typeof preferencesSchema>;

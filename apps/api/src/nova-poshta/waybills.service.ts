@@ -1,4 +1,5 @@
 import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { PDFDocument } from 'pdf-lib';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { toMinor } from '../common/money.js';
@@ -88,6 +89,18 @@ interface SavedDocument {
   IntDocNumber: string;
   CostOnSite?: string | number;
   EstimatedDeliveryDate?: string;
+}
+
+/** The parcel goes by Nova Poshta, as the order says. */
+const byNovaPoshta = (o: { deliveryProvider: string | null; deliveryMethod: string | null }) =>
+  o.deliveryProvider === 'nova_poshta' || (!o.deliveryProvider && /нова пошта|новая почта|nova ?poshta/i.test(o.deliveryMethod ?? ''));
+/** What went wrong with one order of many, in words for the person. */
+const reason = (err: unknown) => (err instanceof HttpException ? err.message : 'Не вдалося, спробуйте ще раз');
+
+export interface ManyResult {
+  orderId: string;
+  number?: string;
+  error?: string;
 }
 
 /** Minor units -> "1399" or "1399.5", as Nova Poshta takes it. */
@@ -184,6 +197,76 @@ export class WaybillsService {
     await this.keep(auth, orderId, claim.id, number, 'nova_poshta', { documentRef: saved.Ref, ...costOf(saved) });
     await this.saveCodFee(claim.id, sender, w, input);
     return { number, warning: await this.tellMarketplace(auth.organizationId, order, number) };
+  }
+
+  /**
+   * Waybills for many orders at once, each filled in the way the form fills it, one after another. An order that needs
+   * a person's look (a courier, no branch, an odd name) is left with the reason; the others go on.
+   */
+  async createMany(auth: AuthContext, orderIds: string[]) {
+    const results: ManyResult[] = [];
+    const warnings = new Set<string>();
+    const senders = new Map<string, Sender>();
+    for (const orderId of orderIds) {
+      try {
+        const made = await this.createFromDraft(auth, orderId, senders);
+        if (made.warning) warnings.add(made.warning);
+        results.push({ orderId, number: made.number });
+      } catch (err) {
+        results.push({ orderId, error: reason(err) });
+      }
+    }
+    return { results, warnings: [...warnings] };
+  }
+
+  private async createFromDraft(auth: AuthContext, orderId: string, senders: Map<string, Sender>) {
+    const order = await this.order(auth.organizationId, orderId);
+    if (order.trackingNumber) throw new BadRequestException(`Уже є ТТН ${order.trackingNumber}`);
+    if (!byNovaPoshta(order)) throw new BadRequestException('Не Нова Пошта: створіть ТТН у самому замовленні');
+    this.assertNeeded(order);
+    const d = await this.draft(auth.organizationId, orderId);
+    if (d.courier) throw new BadRequestException('Кур’єром на адресу: створіть ТТН у самому замовленні');
+    if (!d.warehouse) throw new BadRequestException('Маркетплейс не дав відділення: виберіть його в замовленні');
+    if (d.lastName.trim().length < 2 || d.firstName.trim().length < 2 || d.phone.replace(/\D/g, '').length < 9) {
+      throw new BadRequestException('Перевірте ім’я й телефон отримувача в замовленні');
+    }
+    if (d.declared < 100) throw new BadRequestException('Сума замовлення менша за 1 грн');
+    let sender = senders.get(d.senderId);
+    if (!sender) senders.set(d.senderId, (sender = await this.senders.withKey(auth.organizationId, d.senderId)));
+    return this.create(auth, orderId, {
+      senderId: sender.id,
+      warehouseRef: d.warehouse.ref,
+      senderPays: sender.senderPays,
+      declared: d.declared,
+      cod: d.cod,
+      weightGrams: sender.weightGrams,
+      lengthCm: sender.lengthCm,
+      widthCm: sender.widthCm,
+      heightCm: sender.heightCm,
+      lastName: d.lastName,
+      firstName: d.firstName,
+      middleName: d.middleName,
+      phone: d.phone,
+      description: (sender.description || d.contents).slice(0, 100),
+    });
+  }
+
+  /** Stickers of many orders in one file, in the order given; the ones that could not be had are named. */
+  async labels(organizationId: string, orderIds: string[]) {
+    const pdf = await PDFDocument.create();
+    const skipped: string[] = [];
+    for (const orderId of orderIds) {
+      try {
+        const one = await PDFDocument.load((await this.label(organizationId, orderId)).pdf);
+        for (const page of await pdf.copyPages(one, one.getPageIndices())) pdf.addPage(page);
+      } catch (err) {
+        const order = await this.prisma.order.findFirst({ where: { id: orderId, organizationId }, select: { number: true } });
+        if (order) skipped.push(order.number);
+        if (!(err instanceof HttpException)) this.logger.warn(`Sticker of ${orderId} not added: ${(err as Error).message}`);
+      }
+    }
+    if (!pdf.getPageCount()) throw new BadRequestException('Жодної наклейки не вдалося отримати. Відкрийте замовлення, щоб побачити причину.');
+    return { pdf: Buffer.from(await pdf.save()), skipped };
   }
 
   /** The same waybill with other data; Nova Poshta allows it until the parcel is handed over. */

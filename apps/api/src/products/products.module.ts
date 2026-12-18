@@ -40,6 +40,15 @@ const updateBody = productFields.partial().extend({
   rozetkaCategory: z.object({ id: z.string().regex(/^\d{1,12}$/), name: z.string().trim().max(500).nullable().default(null) }).nullable().optional(),
 });
 const adjustBody = z.object({ delta: z.number().int().min(-100_000).max(100_000), reason: z.enum(['MANUAL_ADJUSTMENT', 'RECEIPT']), note: z.string().max(500).optional() });
+/** One change for many products at once, from the catalogue. */
+const bulkBody = z.object({
+  ids: z.array(z.uuid()).min(1).max(200),
+  change: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('cost'), value: money }),
+    z.object({ kind: z.literal('stock'), value: z.number().int().min(0).max(100_000) }),
+    z.object({ kind: z.literal('archive'), value: z.boolean() }),
+  ]),
+});
 const packSize = z.number().int().min(1).max(1000);
 const linkItem = z.object({ listingId: z.uuid(), productId: z.uuid().nullable(), packSize: packSize.default(1) });
 const linkManyBody = z.object({ items: z.array(linkItem).min(1).max(200) });
@@ -124,6 +133,27 @@ export class ProductsService {
     const product = await this.stock.adjust(auth.organizationId, id, input, auth.userId);
     await this.audit.record(auth, { action: 'stock.adjusted', entityType: 'Product', entityId: id, data: input });
     return product;
+  }
+
+  async bulk(auth: AuthContext, { ids, change }: z.infer<typeof bulkBody>) {
+    const products = await this.prisma.product.findMany({ where: { id: { in: ids }, organizationId: auth.organizationId }, select: { id: true, stockOnHand: true } });
+    const found = products.map((p) => p.id);
+    let changed = 0;
+    if (change.kind === 'cost') {
+      changed = (await this.prisma.product.updateMany({ where: { id: { in: found } }, data: { cost: change.value } })).count;
+    } else if (change.kind === 'archive') {
+      changed = (await this.prisma.product.updateMany({ where: { id: { in: found }, isArchived: !change.value }, data: { isArchived: change.value } })).count;
+    } else {
+      // A count of what lies on the shelf: each product gets its own movement, as one by one.
+      for (const p of products) {
+        const delta = change.value - p.stockOnHand;
+        if (!delta) continue;
+        await this.stock.adjust(auth.organizationId, p.id, { delta, reason: 'MANUAL_ADJUSTMENT', note: 'Масова зміна залишку' }, auth.userId);
+        changed++;
+      }
+    }
+    await this.audit.record(auth, { action: 'product.bulk', entityType: 'Product', data: { ids: found, change } });
+    return { changed };
   }
 
   async listings(organizationId: string, q: z.infer<typeof pageQuery> & { unlinked?: boolean; q?: string }) {
@@ -309,6 +339,13 @@ export class ProductsController {
   @RequireRole('MANAGER')
   create(@Auth() auth: AuthContext, @Body(new ZodPipe(productBody)) body: z.infer<typeof productBody>) {
     return this.products.create(auth, body);
+  }
+
+  @Post('products/bulk')
+  @HttpCode(200)
+  @RequireRole('MANAGER')
+  bulk(@Auth() auth: AuthContext, @Body(new ZodPipe(bulkBody)) body: z.infer<typeof bulkBody>) {
+    return this.products.bulk(auth, body);
   }
 
   @Patch('products/:id')

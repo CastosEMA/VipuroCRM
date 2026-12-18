@@ -1,5 +1,7 @@
 import clsx from 'clsx';
 import { Truck } from 'lucide-react';
+import { useAuth } from '../lib/auth';
+import { fmtMoney } from '../lib/format';
 import type { OrderRow } from '../lib/types';
 
 /** Post services the marketplaces work with. Every picture is the same square, so the text beside it never shifts. */
@@ -54,4 +56,21 @@ export function ParcelState({ order: o, className }: { order: Pick<OrderRow, 'tr
   if (!o.trackingNumber || o.parcelNumber !== o.trackingNumber || o.parcelCode === null) return null;
   const known = PARCEL.find((p) => p.codes.includes(o.parcelCode!));
   return <div title={o.parcelStatus ?? undefined} className={clsx(known?.tone ?? 'text-slate-600', className)}>{known?.text ?? o.parcelStatus}</div>;
+}
+
+/** Whole days since, as the seller counts them. */
+export const daysSince = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
+
+/** Collected parcels whose cash on delivery is not in yet; nothing once it is, the list stays quiet. */
+export function MoneyState({ order: o, className }: { order: Pick<OrderRow, 'trackingNumber' | 'parcelNumber' | 'parcelCode' | 'codAmount' | 'codPaidAt'>; className?: string }) {
+  if (!o.trackingNumber || o.parcelNumber !== o.trackingNumber || o.parcelCode !== 10 || o.codPaidAt) return null;
+  return <div className={clsx('text-amber-700', className)}>Гроші ще не отримано{o.codAmount ? `: ${fmtMoney(o.codAmount)}` : ''}</div>;
+}
+
+/** A refused parcel back at the seller's branch. */
+export function ReturnState({ order: o, className }: { order: Pick<OrderRow, 'returnArrivedAt' | 'returnReceivedAt'>; className?: string }) {
+  const { me } = useAuth();
+  if (!me?.showReturns || !o.returnArrivedAt || o.returnReceivedAt) return null;
+  const days = daysSince(o.returnArrivedAt);
+  return <div className={clsx(days >= 3 ? 'text-red-700' : 'text-amber-700', className)}>Повернення чекає у відділенні{days ? `, ${days} дн.` : ''}</div>;
 }

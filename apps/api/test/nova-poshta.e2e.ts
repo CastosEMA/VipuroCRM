@@ -316,6 +316,7 @@ describe('Couriers, waybills made elsewhere, numbers for a locked shop', () => {
 
 describe('Parcels', () => {
   const NUMBER = '20451616000001';
+  const RETURN = '59001874585610';
   const say = (StatusCode: string, Status: string, RecipientDateTime = '') => (np.statuses = [{ Number: NUMBER, StatusCode, Status, RecipientDateTime }]);
   const later = (min: number) => new Date(Date.now() + min * 60_000);
   /** Kyiv wall clock, as Nova Poshta writes it. */
@@ -344,11 +345,12 @@ describe('Parcels', () => {
   it('remembers the delivery price, also of a refused parcel that is no longer open', async () => {
     const t = await sent();
     await prisma.order.update({ where: { id: t.order.id }, data: { status: 'RETURNED', outcome: 'NOT_COLLECTED' } });
-    np.statuses = [{ Number: NUMBER, StatusCode: '102', Status: 'Відмова від отримання', RecipientDateTime: '', DocumentCost: '75.7' }];
+    np.statuses = [{ Number: NUMBER, StatusCode: '102', Status: 'Відмова від отримання', RecipientDateTime: '', DocumentCost: '75.7', LastCreatedOnTheBasisDocumentType: 'CargoReturn', LastCreatedOnTheBasisNumber: RETURN }];
     await tracker.tick();
-    expect(await t.fresh()).toMatchObject({ parcelCost: 7570, status: 'RETURNED' });
+    expect(await t.fresh()).toMatchObject({ parcelCost: 7570, status: 'RETURNED', returnNumber: RETURN });
     await tracker.tick(later(2 * 24 * 60));
-    expect(np.calls).toHaveLength(1);
+    // Only the parcel coming back is asked about now.
+    expect(np.calls.flatMap((c) => c.props.Documents.map((d: { DocumentNumber: string }) => d.DocumentNumber))).toEqual([NUMBER, RETURN, RETURN]);
     expect(prom.pushed).toEqual([]);
   });
 
@@ -405,5 +407,147 @@ describe('Parcels', () => {
     expect(push).toHaveBeenCalledTimes(3);
     expect((await t.fresh()).status).toBe('CONFIRMED');
     push.mockRestore();
+  });
+});
+
+describe('Money for cash on delivery, and parcels coming back', () => {
+  const NUMBER = '20451616000002';
+  const RETURN = '59001874799156';
+  const later = (min: number) => new Date(Date.now() + min * 60_000);
+  const npTime = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Europe/Kyiv' });
+  async function sent() {
+    const t = await setup({ connect: false });
+    await prisma.order.update({ where: { id: t.order.id }, data: { trackingNumber: NUMBER, status: 'CONFIRMED' } });
+    const list = async (parcel: string) => (await api().get('/api/orders').query({ parcel }).set(t.h).expect(200)).body.items.map((o: { id: string }) => o.id);
+    const summary = async () => (await api().get('/api/dashboard').set(t.h).expect(200)).body;
+    return { ...t, list, summary };
+  }
+  const collected = (code: string, extra: object = {}) => ({ Number: NUMBER, StatusCode: code, Status: 'Відправлення отримано', RecipientDateTime: npTime(new Date()), ...extra });
+  const transfer = { LastCreatedOnTheBasisDocumentType: 'RedeliveryGM', LastCreatedOnTheBasisNumber: '103-0824956328', LastCreatedOnTheBasisDateTime: npTime(new Date()), LastAmountTransferGM: '2590', LastAmountReceivedCommissionGM: 71.8 };
+
+  it('follows the money until Nova Poshta pays it out, also after the order is done', async () => {
+    const t = await sent();
+    np.statuses = [collected('10', transfer)];
+    await tracker.tick();
+    expect(await t.fresh()).toMatchObject({ codNumber: '103-0824956328', codAmount: 259000, codFee: 7180, codPaidAt: null });
+    expect(await t.list('money')).toEqual([t.order.id]);
+    expect((await t.summary()).money).toEqual({ count: 1, sum: 259000, late: 0, noTransfer: 0 });
+
+    await prisma.order.update({ where: { id: t.order.id }, data: { status: 'COMPLETED' } });
+    np.statuses = [collected('11', transfer)];
+    await tracker.tick(later(60));
+    expect((await t.fresh()).codPaidAt).toBeNull();
+    await tracker.tick(later(4 * 60));
+    expect(await t.fresh()).toMatchObject({ codPaidBy: null });
+    expect((await t.fresh()).codPaidAt).not.toBeNull();
+    expect(await t.list('money')).toEqual([]);
+    // What Nova Poshta said is not taken back by hand.
+    await api().post(`/api/orders/${t.order.id}/cod-paid`).set(t.h).send({ paid: false }).expect(400);
+    expect(prom.pushed).toEqual([]);
+  });
+
+  it('a parcel paid at the post office without a transfer is shown until a person marks the money', async () => {
+    const t = await sent();
+    np.statuses = [collected('9')];
+    await tracker.tick();
+    expect(await t.list('money')).toEqual([t.order.id]);
+    expect((await t.summary()).money).toMatchObject({ count: 1, noTransfer: 1 });
+    const marked = (await api().post(`/api/orders/${t.order.id}/cod-paid`).set(t.h).send({ paid: true }).expect(201)).body;
+    expect(marked.codPaidBy).toEqual(expect.any(String));
+    expect(await t.list('money')).toEqual([]);
+    await api().post(`/api/orders/${t.order.id}/cod-paid`).set(t.h).send({ paid: false }).expect(201);
+    expect(await t.list('money')).toEqual([t.order.id]);
+    // A prepaid order expects no money.
+    await prisma.order.update({ where: { id: t.order.id }, data: { paymentStatus: 'PAID_OUT' } });
+    expect(await t.list('money')).toEqual([]);
+  });
+
+  it('follows a refused parcel back to the branch and shows it until it is collected; each person may hide it', async () => {
+    const t = await sent();
+    np.statuses = [{ Number: NUMBER, StatusCode: '102', Status: 'Відмова від отримання', LastCreatedOnTheBasisDocumentType: 'CargoReturn', LastCreatedOnTheBasisNumber: RETURN }];
+    await tracker.tick();
+    await prisma.order.update({ where: { id: t.order.id }, data: { status: 'RETURNED', outcome: 'NOT_COLLECTED' } });
+    expect(await t.fresh()).toMatchObject({ returnNumber: RETURN, returnArrivedAt: null });
+
+    np.statuses = [{ Number: RETURN, StatusCode: '7', Status: 'Прибув у відділення', ActualDeliveryDate: npTime(later(-24 * 60)), WarehouseRecipient: 'Відділення №17: вул. Тестова, 1' }];
+    await tracker.tick(later(30));
+    expect(await t.fresh()).toMatchObject({ returnCode: 7, returnPlace: 'Відділення №17: вул. Тестова, 1', returnReceivedAt: null });
+    expect((await t.fresh()).returnArrivedAt).not.toBeNull();
+    expect(await t.list('returns')).toEqual([t.order.id]);
+    expect((await t.summary()).returns.count).toBe(1);
+
+    expect((await api().get('/api/auth/me').set(t.h).expect(200)).body.showReturns).toBe(true);
+    expect((await api().patch('/api/auth/me').set(t.h).send({ showReturns: false }).expect(200)).body).toEqual({ splitChart: true, showReturns: false });
+    expect((await api().get('/api/auth/me').set(t.h).expect(200)).body).toMatchObject({ showReturns: false, splitChart: true });
+
+    np.statuses = [{ Number: RETURN, StatusCode: '9', Status: 'Відправлення отримано', ActualDeliveryDate: npTime(later(-24 * 60)), RecipientDateTime: npTime(new Date()) }];
+    await tracker.tick(later(60));
+    expect((await t.fresh()).returnReceivedAt).not.toBeNull();
+    expect(await t.list('returns')).toEqual([]);
+    expect(prom.pushed).toEqual([]);
+  });
+
+  it('a new waybill number forgets the money and the return of the old parcel', async () => {
+    const t = await sent();
+    np.statuses = [collected('10', transfer)];
+    await tracker.tick();
+    await prisma.order.update({ where: { id: t.order.id }, data: { trackingNumber: '20451616000003' } });
+    np.statuses = [{ Number: '20451616000003', StatusCode: '5', Status: 'У дорозі' }];
+    await tracker.tick();
+    expect(await t.fresh()).toMatchObject({ parcelNumber: '20451616000003', codNumber: null, codAmount: null });
+  });
+});
+
+describe('Many orders at once', () => {
+  async function more(t: Awaited<ReturnType<typeof setup>>, branch: string | null) {
+    const raw = promOrder({ id: ++seq, date_created: new Date().toISOString() });
+    raw.delivery_provider_data = { provider: 'nova_poshta', type: 'W2W', sender_warehouse_id: null, recipient_warehouse_id: branch, declaration_number: null };
+    raw.payment_option = { id: 1, name: 'Наложенный платеж' };
+    raw.payment_data = null;
+    prom.orders = [mapPromOrder(raw)];
+    await app.get(SyncRunner).run(t.shopId, 'ORDERS', { manual: true });
+    return prisma.order.findFirstOrThrow({ where: { shopId: t.shopId, externalId: String(seq) } });
+  }
+
+  it('makes the waybills it can, says why for the rest, and prints the stickers in one file', async () => {
+    const t = await setup();
+    const second = await more(t, BRANCH);
+    const noBranch = await more(t, null);
+    const done = await more(t, BRANCH);
+    await prisma.order.update({ where: { id: done.id }, data: { trackingNumber: '20451699999999' } });
+
+    const { body } = await api().post('/api/waybills').set(t.h).send({ orderIds: [t.order.id, second.id, noBranch.id, done.id] }).expect(200);
+    expect(body.results).toEqual([
+      { orderId: t.order.id, number: expect.stringMatching(/^\d{14}$/) },
+      { orderId: second.id, number: expect.stringMatching(/^\d{14}$/) },
+      { orderId: noBranch.id, error: 'Маркетплейс не дав відділення: виберіть його в замовленні' },
+      { orderId: done.id, error: 'Уже є ТТН 20451699999999' },
+    ]);
+    expect(body.warnings).toEqual([expect.stringContaining('лишився тільки в CRM')]);
+    const saves = np.of('InternetDocument.save');
+    expect(saves).toHaveLength(2);
+    expect(saves[0].props).toMatchObject({ Weight: '1', SeatsAmount: '1', BackwardDeliveryData: [expect.objectContaining({ RedeliveryString: String(Math.min(t.order.subtotal, t.order.total) / 100) })] });
+    expect(prom.pushed).toEqual([]);
+
+    const pdf = await api().post('/api/waybills/labels').set(t.h).send({ orderIds: [t.order.id, second.id, noBranch.id] }).buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    }).expect(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect(pdf.headers['x-skipped']).toBe(encodeURIComponent(noBranch.number));
+    const { PDFDocument } = await import('pdf-lib');
+    expect((await PDFDocument.load(pdf.body as Buffer)).getPageCount()).toBe(2);
+
+    await api().post('/api/waybills/labels').set(t.h).send({ orderIds: [noBranch.id] }).expect(400);
+    await api().post('/api/waybills').set(t.h).send({ orderIds: [] }).expect(400);
+  });
+
+  it('another organization’s orders are not touched', async () => {
+    const t = await setup();
+    const other = auth((await registerOrg(app)).token);
+    const { body } = await api().post('/api/waybills').set(other).send({ orderIds: [t.order.id] }).expect(200);
+    expect(body.results[0].error).toBe('Order not found');
+    expect(np.of('InternetDocument.save')).toHaveLength(0);
   });
 });

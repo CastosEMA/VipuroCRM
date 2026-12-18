@@ -9,7 +9,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { Role } from '../generated/prisma/enums.js';
 import { isActivePlatformAdmin } from './auth.guard.js';
 import type { AccessTokenPayload, AuthContext } from './auth.types.js';
-import type { LoginInput, RegisterInput } from './auth.schemas.js';
+import type { LoginInput, Preferences, RegisterInput } from './auth.schemas.js';
 
 /** Window in which re-presenting a just-rotated refresh token is treated as a lost response, not theft. */
 const REUSE_GRACE_MS = 30_000;
@@ -198,7 +198,7 @@ export class AuthService {
         email: true,
         name: true,
         isPlatformAdmin: true,
-        memberships: { select: { role: true, splitChart: true, organization: { select: { id: true, name: true, slug: true, plan: true } } } },
+        memberships: { select: { role: true, splitChart: true, showReturns: true, organization: { select: { id: true, name: true, slug: true, plan: true } } } },
       },
     });
     const current = user.memberships.find((m) => m.organization.id === organizationId);
@@ -207,14 +207,15 @@ export class AuthService {
       organization: current?.organization ?? null,
       role: current?.role ?? null,
       splitChart: current?.splitChart ?? true,
+      showReturns: current?.showReturns ?? true,
       organizations: user.memberships.map((m) => ({ ...m.organization, role: m.role })),
       isPlatformAdmin: user.isPlatformAdmin && !admin,
       impersonatedBy: admin,
     };
   }
 
-  async setPreferences({ userId, organizationId }: AuthContext, prefs: { splitChart: boolean }) {
-    return this.prisma.membership.update({ where: { userId_organizationId: { userId, organizationId } }, data: prefs, select: { splitChart: true } });
+  async setPreferences({ userId, organizationId }: AuthContext, prefs: Preferences) {
+    return this.prisma.membership.update({ where: { userId_organizationId: { userId, organizationId } }, data: prefs, select: { splitChart: true, showReturns: true } });
   }
 
   private async startSession(userId: string, organizationId: string, role: Role, meta: ClientMeta) {

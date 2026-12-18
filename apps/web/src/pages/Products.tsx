@@ -49,16 +49,17 @@ function Catalog() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [stock, setStock] = useState(params.get('stock') ?? 'all');
+  const [archived, setArchived] = useState(false);
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [adjusting, setAdjusting] = useState<Product | null>(null);
   const list = useQuery({
-    queryKey: ['products', q, stock, category, page],
-    queryFn: () => api<Page<Product>>('/products', { query: { q, stock, category: category || undefined, page, pageSize: 50 } }),
+    queryKey: ['products', q, stock, category, archived, page],
+    queryFn: () => api<Page<Product>>('/products', { query: { q, stock, category: category || undefined, archived, page, pageSize: 50 } }),
     placeholderData: keepPreviousData,
   });
   const canEdit = hasRole(role, 'MANAGER');
-  const canPick = canEdit && Boolean(categories.data?.items.length);
+  const canPick = canEdit;
   return (
     <div className="card">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
@@ -75,13 +76,14 @@ function Catalog() {
             {categories.data.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         )}
+        <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={archived} onChange={(e) => { setArchived(e.target.checked); setPage(1); setSelected(new Set()); }} /> Архів</label>
         <div className="flex-1" />
         {canEdit && <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="size-4" /> Товар</button>}
       </div>
-      {selected.size > 0 && <AssignCategory ids={[...selected]} onDone={() => setSelected(new Set())} />}
+      {selected.size > 0 && <ProductBulk ids={[...selected]} archived={archived} onDone={() => setSelected(new Set())} />}
       {list.isPending ? (
         <Loading />
-      ) : !list.data?.items.length && (q || category || stock !== 'all') ? (
+      ) : !list.data?.items.length && (q || category || stock !== 'all' || archived) ? (
         <Empty icon={<Boxes className="size-8" />} title="Нічого не знайдено" />
       ) : !list.data?.items.length ? (
         <Empty icon={<Boxes className="size-8" />} title="Каталог порожній" hint="Додайте товари з артикулами: товари з маркетплейсів з таким самим артикулом прив'яжуться автоматично, і склад почне резервуватися під замовлення." />
@@ -117,28 +119,56 @@ function Catalog() {
   );
 }
 
-function AssignCategory({ ids, onDone }: { ids: string[]; onDone: () => void }) {
+/** One change for every picked product: category, purchase cost, count on the shelf, archive. */
+function ProductBulk({ ids, archived, onDone }: { ids: string[]; archived: boolean; onDone: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const categories = useCategories();
-  const m = useMutation({
+  const [asking, setAsking] = useState<'cost' | 'stock' | null>(null);
+  const [value, setValue] = useState('');
+  const done = (text: string) => {
+    for (const key of ['products', 'categories', 'dashboard']) void qc.invalidateQueries({ queryKey: [key] });
+    toast(text);
+    setAsking(null);
+    setValue('');
+    onDone();
+  };
+  const assign = useMutation({
     mutationFn: (categoryId: string | null) => api<{ assigned: number }>('/categories/assign', { method: 'POST', body: { productIds: ids, categoryId } }),
-    onSuccess: (r) => {
-      for (const key of ['products', 'categories']) void qc.invalidateQueries({ queryKey: [key] });
-      toast(`Змінено товарів: ${r.assigned}`);
-      onDone();
-    },
+    onSuccess: (r) => done(`Змінено товарів: ${r.assigned}`),
     onError: (e) => toast(errorMessage(e), 'error'),
   });
+  const bulk = useMutation({
+    mutationFn: (change: { kind: 'cost' | 'stock'; value: number } | { kind: 'archive'; value: boolean }) => api<{ changed: number }>('/products/bulk', { method: 'POST', body: { ids, change } }),
+    onSuccess: (r) => done(`Змінено товарів: ${r.changed}`),
+    onError: (e) => toast(errorMessage(e), 'error'),
+  });
+  const parsed = asking === 'cost' ? parseMoney(value) : /^\d{1,6}$/.test(value.trim()) ? Number(value.trim()) : null;
+  const busy = assign.isPending || bulk.isPending;
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-brand-50/60 px-3 py-2 text-sm">
+    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-slate-100 bg-brand-50 px-3 py-2 text-sm">
       <span>Обрано: {ids.length}</span>
-      <select className="input sm:w-60" value="" disabled={m.isPending} aria-label="Перенести в категорію" onChange={(e) => m.mutate(e.target.value === 'none' ? null : e.target.value)}>
-        <option value="" disabled>Перенести в категорію…</option>
-        {categories.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        <option value="none">Без категорії</option>
-      </select>
+      {!archived && categories.data && categories.data.items.length > 0 && (
+        <select className="input sm:w-56" value="" disabled={busy} aria-label="Перенести в категорію" onChange={(e) => assign.mutate(e.target.value === 'none' ? null : e.target.value)}>
+          <option value="" disabled>Перенести в категорію…</option>
+          {categories.data.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <option value="none">Без категорії</option>
+        </select>
+      )}
+      {!archived && <button className="btn-secondary py-1.5" disabled={busy} onClick={() => { setAsking('cost'); setValue(''); }}>Собівартість</button>}
+      {!archived && <button className="btn-secondary py-1.5" disabled={busy} onClick={() => { setAsking('stock'); setValue(''); }}>Залишок</button>}
+      <button className="btn-secondary py-1.5" disabled={busy} onClick={() => (archived || confirm(`Прибрати в архів ${ids.length} товарів? Їх можна буде повернути.`)) && bulk.mutate({ kind: 'archive', value: !archived })}>{archived ? 'Повернути з архіву' : 'В архів'}</button>
       <button className="btn-ghost" onClick={onDone}>Скасувати</button>
+      <Modal
+        open={asking !== null}
+        onClose={() => setAsking(null)}
+        title={asking === 'cost' ? 'Собівартість для обраних' : 'Залишок на складі для обраних'}
+        footer={<><button className="btn-secondary" onClick={() => setAsking(null)}>Скасувати</button><button className="btn-primary" disabled={parsed === null || bulk.isPending} onClick={() => parsed !== null && asking && bulk.mutate({ kind: asking, value: parsed })}>Зберегти для {ids.length}</button></>}
+      >
+        <Field label={asking === 'cost' ? 'Скільки коштує вам одна штука, грн' : 'Скільки штук лежить на складі'} hint={asking === 'stock' ? 'У кожного товару стане саме стільки. Зміна запишеться в історію складу.' : 'Однакова для всіх обраних. Потрібна, щоб бачити прибуток і продажі в мінус.'}>
+          <input className="input" inputMode="decimal" autoFocus value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && parsed !== null && asking && bulk.mutate({ kind: asking, value: parsed })} />
+        </Field>
+      </Modal>
     </div>
   );
 }

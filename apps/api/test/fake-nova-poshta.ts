@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib';
 import { NovaPoshtaApi, NovaPoshtaError, type NpStatus } from '../src/nova-poshta/nova-poshta.api.js';
 
 export const BRANCH = '1496924b-b359-11e4-a77a-005056887b8d';
@@ -63,6 +64,10 @@ export class FakeNovaPoshtaApi extends NovaPoshtaApi {
   override async label(key: string, number: string) {
     this.calls.push({ key, method: 'label', props: { number } });
     if (this.labelKey && key !== this.labelKey) throw new NovaPoshtaError('чужа ТТН', true);
-    return Buffer.from('%PDF-1.4 fake');
+    // A real one-page file, so that several can be put together.
+    const pdf = await PDFDocument.create();
+    pdf.addPage([283, 283]);
+    pdf.setTitle(number);
+    return Buffer.from(await pdf.save());
   }
 }

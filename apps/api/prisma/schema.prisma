@@ -95,6 +95,8 @@ model Membership {
   role           Role
   /// On the overview this person sees bars divided by marketplace.
   splitChart     Boolean      @default(true)
+  /// Parcels refused by buyers that wait for this person at the post office are shown: overview, orders.
+  showReturns    Boolean      @default(true)
   createdAt      DateTime     @default(now())
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -571,6 +573,24 @@ model Order {
   parcelCheckedAt   DateTime?
   /// Nova Poshta's price for delivering the parcel there, minor units. A refused one costs about as much again to come back.
   parcelCost        Int?
+  /// The cash on delivery Nova Poshta sends back for parcel `parcelNumber`, as its tracking shows it.
+  codNumber         String?
+  /// Minor units: the sum sent and Nova Poshta's fee for it.
+  codAmount         Int?
+  codFee            Int?
+  codCreatedAt      DateTime?
+  /// The money is in: Nova Poshta says it was paid out, or a person marked it (`codPaidBy`).
+  codPaidAt         DateTime?
+  codPaidBy         String?       @db.Uuid
+  /// The parcel that goes back to the seller after a refusal.
+  returnNumber      String?
+  returnCode        Int?
+  returnStatus      String?
+  /// The branch it waits in, as Nova Poshta names it.
+  returnPlace       String?
+  returnArrivedAt   DateTime?
+  returnReceivedAt  DateTime?
+  returnCheckedAt   DateTime?
   /// Attempts to complete the order by itself, see Shop.autoComplete.
   completeTries     Int           @default(0)
   createdAt         DateTime      @default(now())

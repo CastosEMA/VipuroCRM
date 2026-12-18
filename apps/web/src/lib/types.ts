@@ -16,6 +16,8 @@ export interface Me {
   role: Role | null;
   /** Bars on the overview are divided by marketplace. */
   splitChart: boolean;
+  /** Refused parcels waiting at the post office are shown. */
+  showReturns: boolean;
   organizations: { id: string; name: string; slug: string; plan: string; role: Role }[];
   isPlatformAdmin: boolean;
   /** The platform admin signed in as this user. */
@@ -96,6 +98,14 @@ export interface OrderRow {
   parcelNumber: string | null;
   parcelCode: number | null;
   parcelStatus: string | null;
+  /** The cash on delivery Nova Poshta sends back, minor units, and when it was paid out (or marked by hand). */
+  codAmount: number | null;
+  codNumber: string | null;
+  codPaidAt: string | null;
+  /** A refused parcel back at the seller's branch, until they collect it. */
+  returnArrivedAt: string | null;
+  returnReceivedAt: string | null;
+  returnPlace: string | null;
   outcome: 'RECEIVED' | 'NOT_COLLECTED' | 'BUYER_CANCELED' | null;
   buyer: BuyerHistory | null;
   placedAt: string;
@@ -187,6 +197,12 @@ export interface PostSender {
 
 export interface OrderDetail extends Omit<OrderRow, '_count' | 'items'> {
   subtotal: number;
+  codFee: number | null;
+  codCreatedAt: string | null;
+  /** Who marked the money as in; empty when Nova Poshta said so. */
+  codPaidBy: string | null;
+  returnNumber: string | null;
+  returnStatus: string | null;
   deliveryCost: number;
   commission: number;
   paymentMethod: string | null;

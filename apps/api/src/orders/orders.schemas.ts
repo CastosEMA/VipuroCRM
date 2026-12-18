@@ -17,6 +17,8 @@ export const listOrdersQuery = pageQuery.extend({
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   sort: z.enum(['placedAt', '-placedAt', 'total', '-total']).default('-placedAt'),
+  /** money: the parcel was collected and its cash on delivery is not in yet; returns: a refused parcel waits for the seller. */
+  parcel: z.enum(['money', 'returns']).optional(),
 });
 export type ListOrdersQuery = z.infer<typeof listOrdersQuery>;
 
@@ -29,6 +31,7 @@ export const trackingBody = z.object({
   trackingNumber: z.string().trim().regex(/^[0-9A-Za-z-]{6,40}$/, 'Invalid tracking number'),
   provider: z.enum(['nova_poshta', 'ukrposhta', 'meest']).optional(),
 });
+export const codPaidBody = z.object({ paid: z.boolean() });
 export const noteBody = z.object({ text: z.string().trim().min(1).max(4000) });
 export const updateOrderBody = z.object({
   managerNote: z.string().max(4000).nullable().optional(),

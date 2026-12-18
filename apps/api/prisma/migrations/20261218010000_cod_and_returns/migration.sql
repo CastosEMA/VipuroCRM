@@ -1,0 +1,15 @@
+ALTER TABLE "Membership" ADD COLUMN "showReturns" BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE "Order" ADD COLUMN "codNumber" TEXT,
+ADD COLUMN "codAmount" INTEGER,
+ADD COLUMN "codFee" INTEGER,
+ADD COLUMN "codCreatedAt" TIMESTAMP(3),
+ADD COLUMN "codPaidAt" TIMESTAMP(3),
+ADD COLUMN "codPaidBy" UUID,
+ADD COLUMN "returnNumber" TEXT,
+ADD COLUMN "returnCode" INTEGER,
+ADD COLUMN "returnStatus" TEXT,
+ADD COLUMN "returnPlace" TEXT,
+ADD COLUMN "returnArrivedAt" TIMESTAMP(3),
+ADD COLUMN "returnReceivedAt" TIMESTAMP(3),
+ADD COLUMN "returnCheckedAt" TIMESTAMP(3);

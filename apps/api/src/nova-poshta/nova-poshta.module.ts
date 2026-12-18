@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Put, Query, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import type { AuthContext } from '../auth/auth.types.js';
 import { Auth, RequireRole } from '../auth/decorators.js';
@@ -205,9 +206,34 @@ export class WaybillsController {
   }
 }
 
+const manyOrders = z.object({ orderIds: z.array(z.uuid()).min(1).max(50) });
+
+/** The same for many orders at once, from the orders list. */
+@Controller('waybills')
+export class ManyWaybillsController {
+  constructor(private readonly waybills: WaybillsService) {}
+
+  @Post()
+  @HttpCode(200)
+  create(@Auth() auth: AuthContext, @Body(new ZodPipe(manyOrders)) body: z.infer<typeof manyOrders>) {
+    return this.waybills.createMany(auth, body.orderIds);
+  }
+
+  @Post('labels')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Header('Access-Control-Expose-Headers', 'X-Skipped')
+  async labels(@Auth() auth: AuthContext, @Body(new ZodPipe(manyOrders)) body: z.infer<typeof manyOrders>, @Res({ passthrough: true }) res: Response) {
+    const { pdf, skipped } = await this.waybills.labels(auth.organizationId, body.orderIds);
+    // Order numbers are plain characters, so a header carries them.
+    if (skipped.length) res.setHeader('X-Skipped', skipped.map(encodeURIComponent).join(','));
+    return new StreamableFile(pdf, { type: 'application/pdf', disposition: 'inline; filename="labels.pdf"' });
+  }
+}
+
 @Module({
   imports: [OrdersModule],
-  controllers: [NovaPoshtaController, WaybillsController],
+  controllers: [NovaPoshtaController, WaybillsController, ManyWaybillsController],
   providers: [NovaPoshtaApi, PostSendersService, WaybillsService, ParcelTracker],
 })
 export class NovaPoshtaModule {}

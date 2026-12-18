@@ -18,6 +18,24 @@ import type { ListOrdersQuery, changeStatusBody, trackingBody, updateOrderBody }
 const MAX_COMPLETE_TRIES = 3;
 /** A NEW order is left to a person: nobody has even confirmed it. */
 export const COMPLETABLE: readonly OrderStatus[] = ['CONFIRMED', 'PAID', 'SHIPPED', 'DELIVERED'];
+/** How the marketplaces write "pays at the post office"; the same words as paysOnDelivery. */
+const COD_WORDS = ['післяплат', 'накладен', 'наложен', 'під час отримання', 'при отриманні', 'при получении'];
+
+/**
+ * money: collected, and the cash on delivery is not in: Nova Poshta has sent it and not paid it out yet, or shows no
+ * transfer at all for an order paid at the post office. returns: a refused parcel is back and waits at the branch.
+ */
+export function parcelWhere(prisma: PrismaService, kind: 'money' | 'returns'): Prisma.OrderWhereInput {
+  if (kind === 'returns') return { returnArrivedAt: { not: null }, returnReceivedAt: null };
+  return {
+    parcelNumber: { equals: prisma.order.fields.trackingNumber },
+    codPaidAt: null,
+    OR: [
+      { parcelCode: 10 },
+      { parcelCode: 9, codNumber: null, paymentStatus: 'UNPAID', OR: COD_WORDS.map((w) => ({ paymentMethod: { contains: w, mode: 'insensitive' as const } })) },
+    ],
+  };
+}
 
 @Injectable()
 export class OrdersService {
@@ -38,6 +56,7 @@ export class OrdersService {
       assigneeId: q.assigneeId,
       customerId: q.customerId,
       placedAt: q.from || q.to ? { gte: q.from, lte: q.to } : undefined,
+      ...(q.parcel ? { AND: [parcelWhere(this.prisma, q.parcel)] } : {}),
     };
     if (q.q) {
       const phone = normalizePhone(q.q);
@@ -75,6 +94,12 @@ export class OrdersService {
           parcelNumber: true,
           parcelCode: true,
           parcelStatus: true,
+          codAmount: true,
+          codPaidAt: true,
+          codNumber: true,
+          returnArrivedAt: true,
+          returnReceivedAt: true,
+          returnPlace: true,
           placedAt: true,
           assigneeId: true,
           shop: { select: { id: true, name: true, marketplace: true } },
@@ -216,6 +241,21 @@ export class OrdersService {
   async addNote(auth: AuthContext, id: string, text: string) {
     await this.findOwned(auth.organizationId, id);
     return this.prisma.orderEvent.create({ data: { orderId: id, userId: auth.userId, type: 'NOTE', data: { text } } });
+  }
+
+  /** By hand only what Nova Poshta has not confirmed itself: its own "paid out" is never taken back here. */
+  async markCodPaid(auth: AuthContext, id: string, paid: boolean) {
+    const order = await this.findOwned(auth.organizationId, id);
+    if (paid && !order.codPaidAt) {
+      await this.prisma.order.update({ where: { id }, data: { codPaidAt: new Date(), codPaidBy: auth.userId } });
+    } else if (!paid && order.codPaidAt) {
+      if (!order.codPaidBy) throw new BadRequestException('Нова Пошта сама показує, що гроші видано.');
+      await this.prisma.order.update({ where: { id }, data: { codPaidAt: null, codPaidBy: null } });
+    } else {
+      return this.get(auth.organizationId, id);
+    }
+    await this.audit.record(auth, { action: paid ? 'order.cod_paid' : 'order.cod_unpaid', entityType: 'Order', entityId: id });
+    return this.get(auth.organizationId, id);
   }
 
   async update(auth: AuthContext, id: string, input: z.infer<typeof updateOrderBody>) {

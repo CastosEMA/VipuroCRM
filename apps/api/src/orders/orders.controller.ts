@@ -4,7 +4,7 @@ import { Auth } from '../auth/decorators.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { ZodPipe } from '../common/zod.js';
 import { OrdersService } from './orders.service.js';
-import { changeStatusBody, listOrdersQuery, noteBody, trackingBody, updateOrderBody, type ListOrdersQuery } from './orders.schemas.js';
+import { changeStatusBody, codPaidBody, listOrdersQuery, noteBody, trackingBody, updateOrderBody, type ListOrdersQuery } from './orders.schemas.js';
 
 @Controller('orders')
 export class OrdersController {
@@ -38,6 +38,12 @@ export class OrdersController {
   @Post(':id/notes')
   note(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(noteBody)) body: z.infer<typeof noteBody>) {
     return this.orders.addNote(auth, id, body.text);
+  }
+
+  /** The seller says the cash on delivery is in, or takes that back. */
+  @Post(':id/cod-paid')
+  codPaid(@Auth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(codPaidBody)) body: z.infer<typeof codPaidBody>) {
+    return this.orders.markCodPaid(auth, id, body.paid);
   }
 
   @Patch(':id')

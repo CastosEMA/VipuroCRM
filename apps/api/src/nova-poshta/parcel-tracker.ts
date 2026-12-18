@@ -1,10 +1,11 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { toMinor } from '../common/money.js';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { COMPLETABLE, OrdersService } from '../orders/orders.service.js';
 import { NovaPoshtaApi, type NpStatus } from './nova-poshta.api.js';
-import { isCollected, parseNpDate } from './nova-poshta.rules.js';
+import { COD_PAID, isCollected, isWaiting, parseNpDate, REFUSED } from './nova-poshta.rules.js';
 
 const EVERY_MS = 10 * 60_000;
 const RECHECK_MS = 25 * 60_000;
@@ -15,6 +16,11 @@ const MAX_AGE_DAYS = 60;
 /** Refused parcels are asked once a day for their price, for the losses in the overview. */
 const PRICE_AGE_DAYS = 365;
 const MAX_PRICES_PER_TICK = 200;
+/** A collected parcel is asked again now and then until its money is in, or its refusal until the parcel is back. */
+const FOLLOW_MS = 3 * 60 * 60_000;
+/** Nova Poshta makes the money transfer at once; a parcel without one this long after has none. */
+const NO_COD_DAYS = 3;
+const MAX_FOLLOW_PER_TICK = 1000;
 
 interface Due {
   id: string;
@@ -22,10 +28,15 @@ interface Due {
   parcelNumber: string | null;
   parcelCode: number | null;
 }
+interface Back {
+  id: string;
+  returnNumber: string;
+}
 
 /**
  * Asks Nova Poshta where the parcels of open orders are (public: only the number is sent), and completes the orders
- * whose parcels were collected, in the shops that switched it on.
+ * whose parcels were collected, in the shops that switched it on. After that it follows the cash on delivery until it is
+ * paid out, and a refused parcel on its way back until the seller collects it.
  */
 @Injectable()
 export class ParcelTracker implements OnApplicationBootstrap, OnModuleDestroy {
@@ -82,9 +93,24 @@ export class ParcelTracker implements OnApplicationBootstrap, OnModuleDestroy {
         AND "trackingNumber" ~ '^[0-9]{14}$' AND ("deliveryProvider" = 'nova_poshta' OR "deliveryProvider" IS NULL)
         AND ("parcelCheckedAt" IS NULL OR "parcelCheckedAt" < ${new Date(now.getTime() - 86_400_000)})
       ORDER BY "parcelCheckedAt" ASC NULLS FIRST LIMIT ${MAX_PRICES_PER_TICK}`;
-    const ids = new Set(due.map((o) => o.id));
-    const all = [...due, ...unpriced.filter((o) => !ids.has(o.id))];
+    const follow = await this.prisma.$queryRaw<Due[]>`
+      SELECT id, "trackingNumber", "parcelNumber", "parcelCode" FROM "Order"
+      WHERE "parcelNumber" = "trackingNumber" AND "placedAt" > ${since}
+        AND ("parcelCheckedAt" IS NULL OR "parcelCheckedAt" < ${new Date(now.getTime() - FOLLOW_MS)})
+        AND (("parcelCode" = 10 AND "codPaidAt" IS NULL)
+          OR ("parcelCode" = 9 AND "codNumber" IS NULL AND "parcelReceivedAt" > ${new Date(now.getTime() - NO_COD_DAYS * 86_400_000)})
+          OR ("parcelCode" = ANY(${REFUSED}) AND "returnNumber" IS NULL))
+      ORDER BY "parcelCheckedAt" ASC NULLS FIRST LIMIT ${MAX_FOLLOW_PER_TICK}`;
+    const ids = new Set<string>();
+    const all = [...due, ...unpriced, ...follow].filter((o) => !ids.has(o.id) && ids.add(o.id));
     for (let i = 0; i < all.length; i += BATCH) await this.ask(all.slice(i, i + BATCH), now);
+
+    const back = await this.prisma.$queryRaw<Back[]>`
+      SELECT id, "returnNumber" FROM "Order"
+      WHERE "returnNumber" IS NOT NULL AND "returnReceivedAt" IS NULL AND "placedAt" > ${new Date(now.getTime() - 2 * MAX_AGE_DAYS * 86_400_000)}
+        AND ("returnCheckedAt" IS NULL OR "returnCheckedAt" < ${before})
+      ORDER BY "returnCheckedAt" ASC NULLS FIRST LIMIT ${MAX_PER_TICK}`;
+    for (let i = 0; i < back.length; i += BATCH) await this.askBack(back.slice(i, i + BATCH), now);
   }
 
   private async ask(batch: Due[], now: Date) {
@@ -99,6 +125,14 @@ export class ParcelTracker implements OnApplicationBootstrap, OnModuleDestroy {
       const sameParcel = o.parcelNumber === o.trackingNumber;
       const cost = Math.round(Number(s.DocumentCost) * 100);
       const wasOnItsWay = sameParcel && o.parcelCode !== null;
+      const made = s.LastCreatedOnTheBasisDocumentType;
+      const madeNumber = s.LastCreatedOnTheBasisNumber?.trim() || null;
+      // Another parcel number forgets what was known about the old one.
+      const forget = sameParcel ? {} : { codNumber: null, codAmount: null, codFee: null, codCreatedAt: null, codPaidAt: null, codPaidBy: null, returnNumber: null, returnCode: null, returnStatus: null, returnPlace: null, returnArrivedAt: null, returnReceivedAt: null, returnCheckedAt: null };
+      const cod = made === 'RedeliveryGM' && madeNumber
+        ? { codNumber: madeNumber, codAmount: toMinor(s.LastAmountTransferGM) || null, codFee: toMinor(s.LastAmountReceivedCommissionGM) || null, codCreatedAt: parseNpDate(s.LastCreatedOnTheBasisDateTime) }
+        : {};
+      const back = made === 'CargoReturn' && madeNumber ? { returnNumber: madeNumber } : {};
       await this.prisma.order.updateMany({
         where: { id: o.id, trackingNumber: o.trackingNumber },
         data: {
@@ -110,6 +144,39 @@ export class ParcelTracker implements OnApplicationBootstrap, OnModuleDestroy {
           // Without a date from Nova Poshta it is "just now" only if we saw this parcel on its way before.
           parcelReceivedAt: isCollected(code) ? (parseNpDate(s.RecipientDateTime) ?? (wasOnItsWay ? now : new Date(0))) : null,
           ...(sameParcel ? {} : { completeTries: 0 }),
+          ...forget,
+          ...cod,
+          ...back,
+        },
+      });
+      if (code === COD_PAID) {
+        await this.prisma.order.updateMany({ where: { id: o.id, trackingNumber: o.trackingNumber, codPaidAt: null }, data: { codPaidAt: parseNpDate(s.TrackingUpdateDate) ?? now } });
+      }
+    }
+  }
+
+  /** The refused parcels on their way back, by their own numbers. */
+  private async askBack(batch: Back[], now: Date) {
+    const numbers = [...new Set(batch.map((o) => o.returnNumber))];
+    const statuses = await this.api.call<NpStatus>('', 'TrackingDocument', 'getStatusDocuments', { Documents: numbers.map((DocumentNumber) => ({ DocumentNumber })) });
+    const byNumber = new Map(statuses.map((s) => [String(s.Number), s]));
+    for (const o of batch) {
+      const s = byNumber.get(o.returnNumber);
+      const code = Number(s?.StatusCode);
+      if (!s || !code) {
+        await this.prisma.order.updateMany({ where: { id: o.id, returnNumber: o.returnNumber }, data: { returnCheckedAt: now } });
+        continue;
+      }
+      const there = isWaiting(code) || isCollected(code);
+      await this.prisma.order.updateMany({
+        where: { id: o.id, returnNumber: o.returnNumber },
+        data: {
+          returnCode: code,
+          returnStatus: s.Status.slice(0, 300),
+          returnPlace: s.WarehouseRecipient?.slice(0, 300) || null,
+          returnArrivedAt: there ? (parseNpDate(s.ActualDeliveryDate) ?? now) : null,
+          returnReceivedAt: isCollected(code) ? (parseNpDate(s.RecipientDateTime) ?? now) : null,
+          returnCheckedAt: now,
         },
       });
     }

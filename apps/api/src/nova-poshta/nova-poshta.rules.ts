@@ -5,6 +5,12 @@ import type { PaymentStatus } from '../generated/prisma/enums.js';
 /** 9 collected, 10 and 11 the same with the money transfer on its way or paid out. */
 const COLLECTED = new Set([9, 10, 11]);
 export const isCollected = (code: number) => COLLECTED.has(code);
+/** The buyer refused it, and it goes back. */
+export const REFUSED = [102, 103, 108];
+/** 7 waits in a branch, 8 in a parcel locker. */
+export const isWaiting = (code: number) => code === 7 || code === 8;
+/** 11: the cash on delivery was paid out to the seller. */
+export const COD_PAID = 11;
 
 export const isNpNumber = (v: string | null | undefined): v is string => /^\d{14}$/.test(v ?? '');
 

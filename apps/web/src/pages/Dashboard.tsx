@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Store } from 'lucide-react';
+import { AlertTriangle, Banknote, PackageX, Store } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Losses, type LossesData } from '../components/Losses';
@@ -29,6 +29,9 @@ interface Summary {
   byShop: { shop: { id: string; name: string; marketplace: Marketplace } | null; orders: number; revenue: number }[];
   daily: ChartDay[];
   shopsWithErrors: { id: string; name: string; marketplace: Marketplace; status: string; lastError: string | null }[];
+  /** Now, not for the period. */
+  money: { count: number; sum: number; late: number; noTransfer: number };
+  returns: { count: number; oldest: string | null };
 }
 
 const PERIODS = [7, 30, 90];
@@ -92,6 +95,8 @@ export function DashboardPage() {
             <Kpi label="Непрочитані чати" value={String(data.unreadConversations)} to="/inbox" />
           </div>
 
+          <Parcels money={data.money} returns={me?.showReturns ? data.returns : null} />
+
           <Losses data={data.losses} revenue={data.revenue} label={label} />
 
           <div className="grid gap-5 lg:grid-cols-2">
@@ -151,5 +156,39 @@ function Kpi({ label, value, to }: { label: string; value: string; to?: string }
     <Link to={to} className="card p-4 last:odd:max-lg:col-span-2 hover:border-slate-300">{body}</Link>
   ) : (
     <div className="card p-4">{body}</div>
+  );
+}
+
+/** What waits after delivery: cash on delivery not in yet, refused parcels to collect. Nothing when all is fine. */
+function Parcels({ money, returns }: { money: Summary['money']; returns: Summary['returns'] | null }) {
+  if (!money.count && !returns?.count) return null;
+  const days = returns?.oldest ? Math.floor((Date.now() - Date.parse(returns.oldest)) / 86_400_000) : 0;
+  return (
+    <div className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+      {money.count > 0 && (
+        <Link to="/orders?parcel=money" className="card flex gap-3 p-4 hover:bg-slate-50 sm:p-5">
+          <Banknote className="mt-0.5 size-5 shrink-0 text-amber-600" />
+          <div>
+            <div className="text-sm text-slate-500">Гроші за післяплату ще не прийшли</div>
+            <div className="mt-0.5 text-2xl font-semibold tabular">{fmtMoney(money.sum, true)}</div>
+            <div className="mt-1 text-sm text-slate-600">
+              Посилку забрали, а гроші не видано: {money.count}.
+              {money.late > 0 && <> <b className="text-red-700">Чекають понад 3 дні: {money.late}.</b></>}
+              {money.noTransfer > 0 && <> Без переказу від Нової Пошти: {money.noTransfer}, звірте з рахунком.</>}
+            </div>
+          </div>
+        </Link>
+      )}
+      {returns && returns.count > 0 && (
+        <Link to="/orders?parcel=returns" className="card flex gap-3 p-4 hover:bg-slate-50 sm:p-5">
+          <PackageX className="mt-0.5 size-5 shrink-0 text-red-600" />
+          <div>
+            <div className="text-sm text-slate-500">Повернення чекають у відділенні</div>
+            <div className="mt-0.5 text-2xl font-semibold tabular">{returns.count}</div>
+            <div className="mt-1 text-sm text-slate-600">Покупці відмовились, посилки вже повернулись. {days > 0 ? `Найдовше лежить: ${days} дн. ` : ''}Заберіть їх, поки не почали брати гроші за зберігання.</div>
+          </div>
+        </Link>
+      )}
+    </div>
   );
 }

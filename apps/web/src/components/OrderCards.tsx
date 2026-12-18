@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { PAYMENT_LABEL, fmtDayTitle, fmtMoney, fmtPhone, fmtTime } from '../lib/format';
 import type { OrderRow } from '../lib/types';
 import { BuyerTag } from './BuyerHistory';
-import { ParcelState, Tracking } from './Carrier';
+import { MoneyState, ParcelState, ReturnState, Tracking } from './Carrier';
 import { MarketplaceLogo, StatusBadge, Thumb } from './ui';
 
 /** Orders on a phone: separate cards under the day they came in. */
@@ -60,6 +60,8 @@ function OrderCard({ order: o }: { order: OrderRow }) {
       <BuyerTag order={o} />
       <Tracking order={o} className="mt-2 text-xs text-slate-600" />
       <ParcelState order={o} className="mt-0.5 text-xs" />
+      <MoneyState order={o} className="mt-0.5 text-xs" />
+      <ReturnState order={o} className="mt-0.5 text-xs" />
     </Link>
   );
 }

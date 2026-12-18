@@ -33,6 +33,17 @@ export interface NpStatus {
   RecipientDateTime?: string;
   /** Delivery price in hryvnias, "75.7". */
   DocumentCost?: string;
+  /** What was made from this parcel: "RedeliveryGM" the cash on delivery sent back, "CargoReturn" the parcel itself. */
+  LastCreatedOnTheBasisDocumentType?: string;
+  LastCreatedOnTheBasisNumber?: string;
+  LastCreatedOnTheBasisDateTime?: string;
+  /** The cash on delivery and the fee for sending it, hryvnias. */
+  LastAmountTransferGM?: string | number;
+  LastAmountReceivedCommissionGM?: string | number;
+  /** When it reached the branch it waits in. */
+  ActualDeliveryDate?: string;
+  WarehouseRecipient?: string;
+  TrackingUpdateDate?: string;
 }
 
 /**

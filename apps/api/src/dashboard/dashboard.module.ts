@@ -8,6 +8,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { Marketplace } from '../generated/prisma/enums.js';
 import { INITIAL_ORDERS_DAYS } from '../marketplaces/marketplace.types.js';
 import { OPEN_STATUSES } from '../orders/order-status.js';
+import { parcelWhere } from '../orders/orders.service.js';
 import { HISTORY_KEY } from '../sync/sync.constants.js';
 import { losses } from './losses.js';
 
@@ -18,6 +19,8 @@ const query = z.object({
   month: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(),
 });
 const EXCLUDED = ['CANCELED', 'RETURNED'] as const;
+/** Nova Poshta promises the money within a day; after this long it is worth a look. */
+export const COD_LATE_DAYS = 3;
 
 @Injectable()
 export class DashboardService {
@@ -50,6 +53,7 @@ export class DashboardService {
     ]);
 
     const openOrders = await this.prisma.order.count({ where: { organizationId, status: { in: [...OPEN_STATUSES] } } });
+    const parcels = await this.parcels(organizationId);
     const shopById = new Map(shops.map(({ createdAt: _, syncState: __, ...s }) => [s.id, s]));
     const byDay = new Map<string, typeof daily>();
     for (const d of daily) byDay.set(d.day, [...(byDay.get(d.day) ?? []), d]);
@@ -84,6 +88,27 @@ export class DashboardService {
         return { day, orders: parts.reduce((n, p) => n + p.orders, 0), revenue: parts.reduce((n, p) => n + p.revenue, 0), parts };
       }),
       shopsWithErrors: [...shopById.values()].filter((s) => s.status !== 'ACTIVE' || s.lastError),
+      ...parcels,
+    };
+  }
+
+  /** Not for the period but for now: money not in yet, and refused parcels waiting at the post office. */
+  private async parcels(organizationId: string, now = new Date()) {
+    const [money, returns] = await Promise.all([
+      this.prisma.order.findMany({ where: { organizationId, ...parcelWhere(this.prisma, 'money') }, select: { parcelCode: true, codAmount: true, codCreatedAt: true, parcelReceivedAt: true, total: true } }),
+      this.prisma.order.aggregate({ where: { organizationId, ...parcelWhere(this.prisma, 'returns') }, _count: true, _min: { returnArrivedAt: true } }),
+    ]);
+    const lateBefore = now.getTime() - COD_LATE_DAYS * DAY;
+    const sent = money.filter((o) => o.parcelCode === 10);
+    return {
+      money: {
+        count: money.length,
+        /** What Nova Poshta sends, or the order's sum where it shows no transfer. */
+        sum: money.reduce((s, o) => s + (o.codAmount ?? o.total), 0),
+        late: sent.filter((o) => (o.codCreatedAt ?? o.parcelReceivedAt ?? now).getTime() < lateBefore).length,
+        noTransfer: money.length - sent.length,
+      },
+      returns: { count: returns._count, oldest: returns._min.returnArrivedAt },
     };
   }
 }

@@ -14,6 +14,7 @@ import {
   impersonateSchema,
   loginSchema,
   preferencesSchema,
+  type Preferences,
   registerSchema,
   resetPasswordSchema,
   switchOrgSchema,
@@ -143,7 +144,7 @@ export class AuthController {
 
   @NoImpersonation()
   @Patch('me')
-  setPreferences(@Auth() auth: AuthContext, @Body(new ZodPipe(preferencesSchema)) body: { splitChart: boolean }) {
+  setPreferences(@Auth() auth: AuthContext, @Body(new ZodPipe(preferencesSchema)) body: Preferences) {
     return this.auth.setPreferences(auth, body);
   }
 

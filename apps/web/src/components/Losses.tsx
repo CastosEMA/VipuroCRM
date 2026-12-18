@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { fmtMoney } from '../lib/format';
+import { Hint } from './Hint';
 
 export interface LossesData {
   notCollected: { count: number; received: number; goods: number; delivery: number; guessed: number; unknown: number };
@@ -19,82 +19,69 @@ const plural = (n: number, [one, few, many]: [string, string, string]) => {
   return `${n} ${d === 1 && t !== 11 ? one : d >= 2 && d <= 4 && (t < 12 || t > 14) ? few : many}`;
 };
 
-/** What a period cost the seller besides the goods, each with what to do about it. */
+/** What a period cost the seller besides the goods: one line each, the details in the hint. */
 export function Losses({ data, revenue, label }: { data: LossesData; revenue: number; label: string }) {
-  const { notCollected: nc, commission, belowCost, idle, canceled } = data;
+  const { notCollected: nc, commission, belowCost, idle } = data;
   const total = nc.delivery + commission.amount + (belowCost?.amount ?? 0);
   const sent = nc.count + nc.received;
+  const ncKnown = nc.delivery > 0 || !nc.unknown;
 
   return (
     <div className="card">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-slate-100 px-5 py-3">
         <div className="font-medium">Куди зникли гроші {label}</div>
         <div className="text-sm text-slate-500">
-          Втрачено <b className="text-base text-slate-900 tabular">{fmtMoney(total, true)}</b>
+          <b className="text-base text-slate-900 tabular">{fmtMoney(total, true)}</b>
           {revenue > 0 && <> · {pct(total, revenue)} виручки</>}
         </div>
       </div>
       <div className="divide-y divide-slate-100">
-        <Item
+        <Row
           title="Невикупи"
-          amount={nc.delivery || !nc.unknown ? nc.delivery : null}
-          sub={nc.delivery || !nc.unknown ? 'доставка туди й назад' : 'ціна доставки ще невідома'}
-          text={nc.count
-            ? <>{plural(nc.count, ['посилку', 'посилки', 'посилок'])} не забрали{sent ? ` (${pct(nc.count, sent)} відправлених)` : ''}. Товар на {fmtMoney(nc.goods, true)} їде назад.{nc.guessed > 0 && ` Для ${plural(nc.guessed, ['посилки', 'посилок', 'посилок'])} ціну доставки взято звичайну, приблизно.`}{nc.unknown > 0 && ` Ціну доставки ще ${plural(nc.unknown, ['посилки', 'посилок', 'посилок'])} поки не знаємо.`}</>
-            : 'Усі відправлені посилки забрали.'}
-          advice={nc.count > 0 && 'Сумнівним покупцям пропонуйте передоплату. CRM попереджає про них прямо в замовленні.'}
+          fact={nc.count ? `${plural(nc.count, ['посилка', 'посилки', 'посилок'])}${sent ? `, ${pct(nc.count, sent)}` : ''}` : 'усі забрали'}
+          hint={`Посилки, які не забрали: доставка туди й назад. Товар на ${fmtMoney(nc.goods, true)} повертається.${nc.guessed ? ` Для ${nc.guessed} ціну доставки взято звичайну.` : ''}${nc.unknown ? ` Для ${nc.unknown} ціна ще невідома.` : ''} Сумнівним покупцям пропонуйте передоплату.`}
+          amount={ncKnown ? nc.delivery : null}
         />
-        <Item
-          title="Комісії маркетплейсів"
+        <Row
+          title="Комісії"
+          fact={revenue ? `${pct(commission.amount, revenue)} виручки` : ''}
+          hint={commission.estimated > 0 ? `Скільки взяли маркетплейси. Комісія Rozetka (${fmtMoney(commission.estimated, true)}) порахована приблизно, за відсотком з оголошень.` : 'Скільки взяли маркетплейси з проданого.'}
           amount={commission.amount}
-          sub={revenue ? `${pct(commission.amount, revenue)} виручки` : undefined}
-          text={commission.estimated > 0 ? `Rozetka не каже комісію в замовленні, тому її частина, ${fmtMoney(commission.estimated, true)}, порахована за відсотком з оголошень.` : 'Скільки маркетплейси взяли з проданого.'}
         />
         {belowCost ? (
-          <Item
+          <Row
             title="Продажі в мінус"
+            fact={belowCost.count ? plural(belowCost.count, ['замовлення', 'замовлення', 'замовлень']) : 'немає'}
+            hint={`Продано дешевше, ніж товар коштує вам разом з комісією. Перевірено ${belowCost.checked} замовлень із собівартістю.`}
             amount={belowCost.amount}
-            text={belowCost.count
-              ? `${plural(belowCost.count, ['замовлення', 'замовлення', 'замовлень'])} з ${belowCost.checked} продано дешевше, ніж товар коштує вам разом з комісією.`
-              : `Жодне з ${belowCost.checked} замовлень, де відома собівартість, не пішло в мінус.`}
-            advice={belowCost.count > 0 && <Link to="/pricing" className="text-brand-700 hover:underline">Перевірити ціни</Link>}
+            link={belowCost.count > 0 ? { to: '/pricing', text: 'Ціни' } : undefined}
           />
         ) : (
-          <Hint>Щоб CRM показала продажі в мінус, впишіть собівартість товарів і прив’яжіть до них оголошення маркетплейсів. <Link to="/products" className="text-brand-700 hover:underline">Товари</Link></Hint>
+          <Row title="Продажі в мінус" fact="невідомо" hint="Впишіть собівартість товарів і прив’яжіть до них оголошення, тоді CRM порахує." amount={null} link={{ to: '/products', text: 'Вписати собівартість' }} />
         )}
         {idle.count > 0 && (
-          <Item
-            title="Товар, що лежить"
+          <Row
+            title="Товар лежить"
+            fact={`${plural(idle.count, ['товар', 'товари', 'товарів'])}, ${idle.days}+ днів`}
+            hint={`Гроші заморожені, а не втрачені: ${idle.units} шт. не продавались ${idle.days} днів.${idle.withoutCost ? ` ${idle.withoutCost} без собівартості в суму не ввійшли.` : ''} Зробіть знижку, щоб гроші не стояли.`}
             amount={idle.value}
-            sub="заморожено, не втрачено"
-            text={`${plural(idle.count, ['товар', 'товари', 'товарів'])}, ${idle.units} шт., не продавались ${idle.days} днів.${idle.withoutCost ? ` У ${idle.withoutCost} з них немає собівартості, у суму вони не ввійшли.` : ''}`}
-            advice={<>Зробіть знижку або акцію, щоб гроші не стояли на складі. <Link to="/products" className="text-brand-700 hover:underline">Товари</Link></>}
+            muted
           />
         )}
-        {canceled.count > 0 && (
-          <Hint>
-            Ще {plural(canceled.count, ['замовлення', 'замовлення', 'замовлень'])} на {fmtMoney(canceled.goods, true)} скасовано{canceled.byBuyer > 0 && `, з них покупці скасували ${canceled.byBuyer}`}. Грошей це не забрало, але й не принесло.
-          </Hint>
-        )}
       </div>
     </div>
   );
 }
 
-function Item({ title, amount, sub, text, advice }: { title: string; amount: number | null; sub?: string; text: ReactNode; advice?: ReactNode }) {
+function Row({ title, fact, hint, amount, link, muted }: { title: string; fact: string; hint: string; amount: number | null; link?: { to: string; text: string }; muted?: boolean }) {
   return (
-    <div className="flex gap-4 px-5 py-3.5">
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">{title}</div>
-        <div className="mt-0.5 text-sm text-slate-600">{text}</div>
-        {advice && <div className="mt-1 text-sm text-slate-900">{advice}</div>}
-      </div>
-      <div className="max-w-28 shrink-0 text-right sm:max-w-48">
-        <div className="text-lg font-semibold tabular">{amount === null ? '—' : fmtMoney(amount, true)}</div>
-        {sub && <div className="text-xs text-slate-500">{sub}</div>}
-      </div>
+    <div className="flex items-center gap-3 px-5 py-2.5 text-sm">
+      <Hint text={hint} dot className="min-w-0 flex-1">
+        <span className="font-medium">{title}</span>
+        {fact && <span className="ml-1.5 text-slate-500">· {fact}</span>}
+      </Hint>
+      {link && <Link to={link.to} className="shrink-0 text-brand-700 hover:underline">{link.text}</Link>}
+      {(amount !== null || !link) && <div className={`shrink-0 text-right font-semibold tabular ${muted ? 'text-slate-500' : ''}`}>{amount === null ? '—' : fmtMoney(amount, true)}</div>}
     </div>
   );
 }
-
-const Hint = ({ children }: { children: ReactNode }) => <div className="px-5 py-3 text-sm text-slate-500">{children}</div>;

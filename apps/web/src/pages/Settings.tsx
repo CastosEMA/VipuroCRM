@@ -35,7 +35,7 @@ function ChartSettings() {
   const toast = useToast();
   const { me } = useAuth();
   const save = useMutation({
-    mutationFn: (splitChart: boolean) => api<{ splitChart: boolean }>('/auth/me', { method: 'PATCH', body: { splitChart } }),
+    mutationFn: (prefs: { splitChart?: boolean; showReturns?: boolean }) => api<{ splitChart: boolean; showReturns: boolean }>('/auth/me', { method: 'PATCH', body: prefs }),
     onSuccess: (r) => qc.setQueryData<Me>(['me'], (old) => old && { ...old, ...r }),
     onError: (e) => toast(errorMessage(e), 'error'),
   });
@@ -44,10 +44,18 @@ function ChartSettings() {
     <section className="mt-8">
       <h2 className="mb-3 text-base font-semibold">Графік на «Огляді»</h2>
       <label className="card flex max-w-2xl items-start gap-3 p-5">
-        <input type="checkbox" className="mt-0.5 size-4 shrink-0" disabled={Boolean(me.impersonatedBy) || save.isPending} checked={me.splitChart} onChange={(e) => save.mutate(e.target.checked)} />
+        <input type="checkbox" className="mt-0.5 size-4 shrink-0" disabled={Boolean(me.impersonatedBy) || save.isPending} checked={me.splitChart} onChange={(e) => save.mutate({ splitChart: e.target.checked })} />
         <span>
           <span className="block text-sm font-medium">Показувати статистику за магазинами</span>
           <span className="block text-xs text-slate-500">Кожен стовпчик поділено за кольорами: Prom фіолетовий, Rozetka зелений. Видно, скільки приніс кожен.</span>
+        </span>
+      </label>
+      <h2 className="mt-8 mb-3 text-base font-semibold">Повернення</h2>
+      <label className="card flex max-w-2xl items-start gap-3 p-5">
+        <input type="checkbox" className="mt-0.5 size-4 shrink-0" disabled={Boolean(me.impersonatedBy) || save.isPending} checked={me.showReturns} onChange={(e) => save.mutate({ showReturns: e.target.checked })} />
+        <span>
+          <span className="block text-sm font-medium">Нагадувати про повернення у відділенні</span>
+          <span className="block text-xs text-slate-500">Коли покупець відмовився і посилка повернулась до вас, CRM показує це в «Огляді», у замовленні та в списку замовлень, поки ви її не заберете. Вимкніть, якщо повернення забирає хтось інший.</span>
         </span>
       </label>
     </section>

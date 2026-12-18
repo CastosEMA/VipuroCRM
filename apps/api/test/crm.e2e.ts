@@ -385,3 +385,31 @@ describe('Dashboard', () => {
     await api().get('/api/dashboard?month=2026-13').set(auth(token)).expect(400);
   });
 });
+
+describe('Many products at once', () => {
+  it('sets the cost and the count on the shelf, archives and brings back, only in its own catalogue', async () => {
+    const { token } = await registerOrg(app);
+    const h = auth(token);
+    const make = async (sku: string, stockOnHand: number) => (await api().post('/api/products').set(h).send({ sku, name: `Товар ${sku}`, price: 10000, stockOnHand }).expect(201)).body.id as string;
+    const ids = [await make('B-1', 5), await make('B-2', 0)];
+    const stranger = (await registerOrg(app)).token;
+    const foreign = (await api().post('/api/products').set(auth(stranger)).send({ sku: 'X-1', name: 'Чужий', price: 100 }).expect(201)).body.id as string;
+    const bulk = (change: object, list = ids) => api().post('/api/products/bulk').set(h).send({ ids: list, change });
+
+    expect((await bulk({ kind: 'cost', value: 4550 }, [...ids, foreign]).expect(200)).body).toEqual({ changed: 2 });
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: foreign } })).cost).toBe(0);
+    expect((await bulk({ kind: 'stock', value: 5 }).expect(200)).body).toEqual({ changed: 1 });
+    const rows = await prisma.product.findMany({ where: { id: { in: ids } }, select: { cost: true, stockOnHand: true } });
+    expect(rows).toEqual([{ cost: 4550, stockOnHand: 5 }, { cost: 4550, stockOnHand: 5 }]);
+    expect(await prisma.stockMovement.count({ where: { productId: ids[1], reason: 'MANUAL_ADJUSTMENT', deltaOnHand: 5 } })).toBe(1);
+
+    expect((await bulk({ kind: 'archive', value: true }).expect(200)).body).toEqual({ changed: 2 });
+    expect((await api().get('/api/products').set(h).expect(200)).body.total).toBe(0);
+    expect((await api().get('/api/products').query({ archived: true }).set(h).expect(200)).body.total).toBe(2);
+    expect((await bulk({ kind: 'archive', value: false }).expect(200)).body).toEqual({ changed: 2 });
+
+    await bulk({ kind: 'cost', value: -1 }).expect(400);
+    await bulk({ kind: 'price', value: 1 }).expect(400);
+    await api().post('/api/products/bulk').set(h).send({ ids: [], change: { kind: 'cost', value: 1 } }).expect(400);
+  });
+});

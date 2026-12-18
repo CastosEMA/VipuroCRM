@@ -89,4 +89,10 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
 /** A file, e.g. a PDF: the access token cannot go into a plain link. */
 export const apiBlob = async (path: string) => (await send(path, {})).blob();
 
+/** The same with a request body, and the answer's headers. */
+export async function apiFile(path: string, opts: Options = {}) {
+  const res = await send(path, opts);
+  return { blob: await res.blob(), headers: res.headers };
+}
+
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : 'Щось пішло не так');

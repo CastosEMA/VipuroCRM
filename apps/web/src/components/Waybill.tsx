@@ -7,6 +7,7 @@ import { fmtMoney, fmtPhone, hasRole, parseMoney } from '../lib/format';
 import type { Door, OrderDetail, OrderStatus, PostSender, Waybill } from '../lib/types';
 import { MarketplaceWaybillForm } from './MarketplaceWaybill';
 import { isNovaPoshta, ParcelState, Tracking } from './Carrier';
+import { ParcelMoney } from './ParcelMoney';
 import { parcelFields, parcelNumbers, ParcelSize, SenderDialog, senderLabel, useSenders } from './PostSender';
 import { ErrorNote, Field, Loading, Modal, useToast } from './ui';
 import { DoorPicker, type Place, useDebounced, WarehousePicker } from './WarehousePicker';
@@ -108,6 +109,7 @@ export function WaybillBlock({ order: o, post }: { order: OrderDetail; post?: { 
             </div>
             <ParcelState order={o} className="mt-1 text-sm" />
           </div>
+          <ParcelMoney order={o} />
           {own && (
             <dl className="space-y-1.5 text-sm">
               {own.senderName && <Line label="Відправник" value={own.senderName} />}
@@ -369,10 +371,15 @@ function WaybillFields({ order, draft, senders, change, onClose, onDone }: { ord
 
 /** The sticker exactly as the post makes it, one per page. */
 function LabelView({ orderId, size100, onClose }: { orderId: string; size100: boolean; onClose: () => void }) {
+  return <PrintPdf queryKey={['np', 'label', orderId]} load={() => apiBlob(`/orders/${orderId}/waybill/label`)} size100={size100} onClose={onClose} />;
+}
+
+/** A PDF of stickers in a print window that opens by itself. */
+export function PrintPdf({ queryKey, load, size100, note, onClose }: { queryKey: unknown[]; load: () => Promise<Blob>; size100: boolean; note?: string; onClose: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const printed = useRef(false);
-  const label = useQuery({ queryKey: ['np', 'label', orderId], queryFn: () => apiBlob(`/orders/${orderId}/waybill/label`), gcTime: 0, retry: false });
+  const label = useQuery({ queryKey, queryFn: load, gcTime: 0, retry: false, refetchOnWindowFocus: false });
   useEffect(() => {
     if (!label.data) return;
     const u = URL.createObjectURL(label.data);
@@ -395,6 +402,7 @@ function LabelView({ orderId, size100, onClose }: { orderId: string; size100: bo
     >
       {label.error ? <ErrorNote error={label.error} /> : !url ? <Loading /> : (
         <>
+          {note && <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{note}</p>}
           <iframe ref={frame} src={url} onLoad={autoPrint} title="Наклейка" className="h-[60vh] w-full rounded-lg border border-slate-200" />
           <p className="mt-2 text-xs text-slate-500">{size100 ? 'Розмір 100×100 мм. У вікні друку виберіть принтер наклейок, цей самий розмір паперу й масштаб 100%.' : 'У вікні друку виберіть принтер і масштаб 100%.'}</p>
         </>
