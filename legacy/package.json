@@ -1,0 +1,10 @@
+{
+  "name": "vipurocrm-root",
+  "version": "1.0.0",
+  "description": "Root package to run everything via Docker",
+  "scripts": {
+    "start": "docker-compose -f docker-compose.dev.yaml up --build",
+    "start:bg": "docker-compose -f docker-compose.dev.yaml up -d --build",
+    "stop": "docker-compose -f docker-compose.dev.yaml down"
+  }
+}

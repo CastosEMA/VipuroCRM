@@ -1,0 +1,865 @@
+// VipuroCRM v2 — multi-tenant marketplace CRM.
+//
+// Tenancy rule: every business row carries `organizationId`. Services never
+// query a tenant table without it (see TenantPrisma in src/database).
+// Money: integer minor units (kopiyky) + ISO currency. Never floats.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────── Identity & tenancy ───────────────────────────
+
+model User {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  name         String
+  isActive     Boolean   @default(true)
+  /// Runs the whole service: sees every user and can sign in as them. Granted only in the database, never through the API.
+  isPlatformAdmin Boolean @default(false)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  memberships Membership[]
+  sessions    Session[]
+  impersonations Session[] @relation("impersonator")
+  resets      PasswordReset[]
+}
+
+/// One-time password reset link; only the token's hash is stored.
+model PasswordReset {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Organization {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  slug      String   @unique
+  plan      Plan     @default(TRIAL)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships   Membership[]
+  shops         Shop[]
+  customers     Customer[]
+  products      Product[]
+  pricePresets  PricePreset[]
+  productGroups ProductGroup[]
+  categories    Category[]
+  orders        Order[]
+  conversations Conversation[]
+  auditLogs     AuditLog[]
+  matchVerdicts MatchVerdict[]
+  postSenders   PostSender[]
+  waybills      Waybill[]
+  /// Takes part in the common base of matched titles: gives its decisions and uses those of others.
+  shareMatches  Boolean        @default(false)
+}
+
+enum Plan {
+  TRIAL
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+/// Role hierarchy: OWNER > ADMIN > MANAGER > OPERATOR
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  OPERATOR
+}
+
+model Membership {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  userId         String       @db.Uuid
+  organizationId String       @db.Uuid
+  role           Role
+  /// On the overview this person sees bars divided by marketplace.
+  splitChart     Boolean      @default(true)
+  /// Parcels refused by buyers that wait for this person at the post office are shown: overview, orders.
+  showReturns    Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  telegram       TelegramLink?
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+/// A member's Telegram chat with the bot. `chatId` is empty until they press "Start"; only the code's hash is stored.
+model TelegramLink {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  membershipId  String     @unique @db.Uuid
+  chatId        String?
+  connectedAt   DateTime?
+  codeHash      String?    @unique
+  codeExpiresAt DateTime?
+  orders        Boolean    @default(true)
+  chats         Boolean    @default(true)
+  parcels       Boolean    @default(true)
+  /// Exceptions, "orders:<shopId>": this kind is off for this shop. A new shop is on by itself.
+  muted         String[]   @default([])
+  createdAt     DateTime   @default(now())
+  membership    Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  notices TelegramNotice[]
+
+  @@index([chatId])
+}
+
+/// What a person has already been told, e.g. "order:<id>".
+model TelegramNotice {
+  linkId    String       @db.Uuid
+  key       String
+  createdAt DateTime     @default(now())
+  link      TelegramLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@id([linkId, key])
+}
+
+/// Refresh-token session. Token is stored hashed; rotation on every refresh,
+/// reuse of a rotated token revokes the whole family.
+model Session {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @db.Uuid
+  /// Organization the session is currently acting in.
+  organizationId String?   @db.Uuid
+  familyId       String    @db.Uuid
+  tokenHash      String    @unique
+  userAgent      String?
+  ip             String?
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  replacedBy     String?   @db.Uuid
+  /// Set when a platform admin is signed in as this user.
+  impersonatorId String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  impersonator   User?     @relation("impersonator", fields: [impersonatorId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([impersonatorId])
+}
+
+// ─────────────────────────────── Shops ────────────────────────────────────
+
+enum Marketplace {
+  PROM
+  ROZETKA
+  OLX
+}
+
+enum ShopStatus {
+  ACTIVE
+  PAUSED
+  AUTH_ERROR
+}
+
+/// One connected store account. An organization may connect any number of
+/// shops on the same marketplace (e.g. three Prom stores).
+model Shop {
+  id                   String       @id @default(uuid(7)) @db.Uuid
+  organizationId       String       @db.Uuid
+  marketplace          Marketplace
+  name                 String
+  /// Account id on the marketplace side, once known.
+  externalAccountId    String?
+  /// AES-256-GCM encrypted JSON with API credentials. Never returned by the API.
+  credentialsEncrypted String
+  status               ShopStatus   @default(ACTIVE)
+  lastError            String?
+  syncEnabled          Boolean      @default(true)
+  /// Per-shop sync cursors, e.g. { "orders": "2026-12-01T10:00:00Z" }
+  syncState            Json         @default("{}")
+  /// Default pricing preset for listings of this shop.
+  presetId             String?      @db.Uuid
+  /// Opt-in: push available quantity to the marketplace after every order sync.
+  autoPushStock        Boolean      @default(false)
+  /// While true the CRM never changes prices, stock, statuses or tracking on the marketplace. Chat replies still go out. Only an owner unlocks.
+  writeLocked          Boolean      @default(true)
+  /// Opt-in: an order becomes COMPLETED on the marketplace once the buyer has collected the parcel.
+  /// Opt-in by the owner: a waybill number still goes to the marketplace while the shop is locked. Nothing else does.
+  pushTracking         Boolean      @default(false)
+  autoComplete         Boolean      @default(false)
+  /// Only parcels collected after this moment count, so switching it on never sweeps through old orders.
+  autoCompleteSince    DateTime?
+  /// Whose Nova Poshta parcels of this shop go from; empty = the common sender.
+  postSenderId         String?      @db.Uuid
+  postSender           PostSender?  @relation(fields: [postSenderId], references: [id], onDelete: SetNull)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  orders        Order[]
+  listings      Listing[]
+  conversations Conversation[]
+  syncRuns      SyncRun[]
+  preset        PricePreset?   @relation(fields: [presetId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, marketplace, name])
+  @@index([organizationId, marketplace])
+}
+
+// ───────────────────────────── Customers ──────────────────────────────────
+
+model Customer {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  /// E.164 without "+", e.g. 380671234567. Dedup key inside an organization.
+  phone          String?
+  email          String?
+  note           String?
+  tags           String[]     @default([])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  orders        Order[]
+  conversations Conversation[]
+
+  @@unique([organizationId, phone])
+  @@index([organizationId, name])
+  @@index([organizationId, email])
+}
+
+// ────────────────────────── Catalog & stock ───────────────────────────────
+
+model Product {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  sku            String
+  name           String
+  description    String?
+  imageUrl       String?
+  /// Base retail price, minor units.
+  price          Int          @default(0)
+  /// Purchase cost, minor units. Used for margin analytics.
+  cost           Int          @default(0)
+  currency       String       @default("UAH")
+  stockOnHand    Int          @default(0)
+  /// Units held by open orders. available = stockOnHand - stockReserved.
+  stockReserved  Int          @default(0)
+  isArchived     Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  /// Set when the product is one size/colour of a ProductGroup.
+  groupId        String?      @db.Uuid
+  /// Values on the group's axes: {"Розмір": "39–42"}
+  options        Json         @default("{}")
+
+  categoryId          String? @db.Uuid
+  /// Exception: this product goes to another Rozetka category than its CRM category does.
+  rozetkaCategoryId   String?
+  rozetkaCategoryName String?
+
+  category   Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  group      ProductGroup?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  listings   Listing[]
+  orderItems OrderItem[]
+  movements  StockMovement[]
+  verdicts   MatchVerdict[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId, name])
+  @@index([groupId])
+  @@index([organizationId, categoryId])
+}
+
+/// The seller's own category, bound once to a Rozetka category. Prom picks its category by itself.
+model Category {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  rozetkaId      String?
+  /// Full path, for people: "Одяг → Білизна → Шкарпетки"
+  rozetkaName    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  products       Product[]
+
+  @@unique([organizationId, name])
+}
+
+/// Variants of one product. Each variant is a Product with its own stock and SKU.
+model ProductGroup {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  name           String
+  /// What the variants differ in, in display order: ["Колір", "Розмір"]
+  axes           String[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  products       Product[]
+
+  @@index([organizationId])
+}
+
+enum PresetMode {
+  /// catalog price + percent + fixed amount
+  MARKUP
+  /// price that leaves `percentBp` of it as profit after commission and cost
+  MARGIN
+}
+
+enum PriceRounding {
+  /// whole hryvnias
+  UNIT
+  /// up to the next ten: 412 -> 420
+  TEN
+  /// up to the next number ending in 9: 412 -> 419
+  NINE
+}
+
+/// Reusable "how a product is sold on that marketplace" rule: price and stock.
+/// Percentages are basis points (1% = 100), money is minor units.
+model PricePreset {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  organizationId  String        @db.Uuid
+  name            String
+  mode            PresetMode    @default(MARKUP)
+  percentBp       Int           @default(0)
+  fixedAmount     Int           @default(0)
+  /// MARKUP only: raise the price so that the buyer covers the commission.
+  coverCommission Boolean       @default(false)
+  /// Used when the marketplace does not report the commission of a listing.
+  commissionBp    Int?
+  rounding        PriceRounding @default(UNIT)
+  /// Units kept back from the marketplace.
+  stockBuffer     Int           @default(0)
+  /// Never show more than this many units.
+  maxQuantity     Int?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  shops    Shop[]
+  listings Listing[]
+
+  @@unique([organizationId, name])
+}
+
+enum StockMovementReason {
+  MANUAL_ADJUSTMENT
+  RECEIPT
+  ORDER_RESERVED
+  ORDER_RELEASED
+  ORDER_SHIPPED
+  ORDER_RETURNED
+}
+
+/// Append-only stock ledger. Product.stockOnHand/stockReserved are the
+/// running totals of this table, updated in the same transaction.
+model StockMovement {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @db.Uuid
+  productId      String              @db.Uuid
+  reason         StockMovementReason
+  deltaOnHand    Int                 @default(0)
+  deltaReserved  Int                 @default(0)
+  orderId        String?             @db.Uuid
+  userId         String?             @db.Uuid
+  note           String?
+  createdAt      DateTime            @default(now())
+  product        Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, productId, createdAt])
+}
+
+enum ListingStatus {
+  ACTIVE
+  HIDDEN
+  OUT_OF_STOCK
+  MODERATION
+  DELETED
+}
+
+/// A product as published in one shop. Links marketplace items to the
+/// internal catalog (productId is optional until the item is matched).
+model Listing {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @db.Uuid
+  shopId         String        @db.Uuid
+  productId      String?       @db.Uuid
+  externalId     String
+  externalSku    String?
+  title          String
+  price          Int
+  currency       String        @default("UAH")
+  quantity       Int?
+  status         ListingStatus
+  externalStatus String?
+  url            String?
+  imageUrl       String?
+  /// Catalog units one sale of this listing takes ("set of 3" = 3).
+  packSize       Int           @default(1)
+  /// The user decided about the link by hand; sync must not auto-link it again.
+  linkLocked     Boolean       @default(false)
+  /// Commission reported by the marketplace, basis points.
+  commissionBp   Int?
+  /// Overrides the shop preset.
+  presetId       String?       @db.Uuid
+  /// Price set by hand, minor units; wins over any preset.
+  manualPrice    Int?
+  /// Last quantity sent to the marketplace and why it was refused, if it was.
+  pushedQuantity Int?
+  pushError      String?
+  pushedAt       DateTime?
+  /// Id the marketplace gives to a set of variants (size, colour).
+  variantGroup   String?
+  syncedAt       DateTime      @default(now())
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  shop           Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  preset         PricePreset?  @relation(fields: [presetId], references: [id], onDelete: SetNull)
+  content        ListingContent?
+  verdicts       MatchVerdict[]
+
+  @@unique([shopId, externalId])
+  @@index([organizationId, productId])
+  @@index([organizationId, externalSku])
+  @@index([shopId, variantGroup])
+}
+
+/// A person's answer to "is this the same product?". Keeps the titles as they were, so the matcher
+/// goes on learning after the listing is gone. No prices, shop names or buyers here.
+model MatchVerdict {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  listingId      String?      @db.Uuid
+  productId      String?      @db.Uuid
+  same           Boolean
+  listingTitle   String
+  productName    String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  listing        Listing?     @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  product        Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@unique([listingId, productId])
+  @@index([organizationId])
+  @@index([updatedAt])
+  @@index([productId])
+}
+
+/// Texts and photos as they are on the marketplace now. Kept apart from Listing because they are large.
+model ListingContent {
+  listingId      String    @id @db.Uuid
+  organizationId String    @db.Uuid
+  titleUk        String?
+  titleRu        String?
+  /// Raw HTML from the marketplace. Never render it; see htmlToText.
+  descriptionUk  String?
+  descriptionRu  String?
+  keywords       String?
+  category       String?
+  /// Id of `category` on the marketplace.
+  categoryId     String?
+  /// The seller's own group there: Prom group, Rozetka price-list category.
+  ownCategory    String?
+  images         String[]
+  /// Fields the marketplace does not let the seller edit.
+  lockedFields   String[]
+  /// [{ id, title, value, unit }], loaded on request.
+  attributes     Json?
+  attributesAt   DateTime?
+  updatedAt      DateTime  @updatedAt
+  listing        Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+// ─────────────────────────────── Orders ───────────────────────────────────
+
+/// Unified lifecycle across all marketplaces. Marketplace-native status is
+/// kept in Order.externalStatus; adapters map between the two.
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  PAID
+  SHIPPED
+  DELIVERED
+  COMPLETED
+  CANCELED
+  RETURNED
+}
+
+/// How the order ended on the buyer's side. Nothing here when the seller was the reason.
+enum OrderOutcome {
+  RECEIVED
+  /// Shipped, and the buyer refused it or never came.
+  NOT_COLLECTED
+  /// Canceled by the buyer before shipping.
+  BUYER_CANCELED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+  PAID_OUT
+}
+
+model Order {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  organizationId    String        @db.Uuid
+  shopId            String        @db.Uuid
+  customerId        String?       @db.Uuid
+  externalId        String
+  /// Human-facing number, unique per organization (e.g. P-102345).
+  number            String
+  status            OrderStatus
+  externalStatus    String?
+  paymentStatus     PaymentStatus @default(UNPAID)
+  paymentMethod     String?
+  currency          String        @default("UAH")
+  subtotal          Int
+  deliveryCost      Int           @default(0)
+  total             Int
+  /// Marketplace commission, minor units.
+  commission        Int           @default(0)
+  customerName      String
+  customerPhone     String?
+  customerEmail     String?
+  customerNote      String?
+  deliveryMethod    String?
+  deliveryProvider  String?
+  deliveryAddress   String?
+  trackingNumber    String?
+  outcome           OrderOutcome?
+  /// When an order already in the CRM got its outcome; empty if it was imported with one.
+  outcomeAt         DateTime?
+  /// Rozetka's estimate of the buyer over all its sellers: 1 usually collects, 2 sometimes, 3 rarely.
+  buyerRating       Int?          @db.SmallInt
+  managerNote       String?
+  assigneeId        String?       @db.Uuid
+  /// False for orders that had left the warehouse before the shop was connected:
+  /// the merchant's stock count already excludes them.
+  stockTracked      Boolean       @default(true)
+  placedAt          DateTime
+  externalUpdatedAt DateTime?
+  /// What Nova Poshta says about parcel `parcelNumber`; stale when `trackingNumber` is already another one.
+  parcelNumber      String?
+  parcelCode        Int?
+  parcelStatus      String?
+  parcelReceivedAt  DateTime?
+  parcelCheckedAt   DateTime?
+  /// Nova Poshta's price for delivering the parcel there, minor units. A refused one costs about as much again to come back.
+  parcelCost        Int?
+  /// The cash on delivery Nova Poshta sends back for parcel `parcelNumber`, as its tracking shows it.
+  codNumber         String?
+  /// Minor units: the sum sent and Nova Poshta's fee for it.
+  codAmount         Int?
+  codFee            Int?
+  codCreatedAt      DateTime?
+  /// The money is in: Nova Poshta says it was paid out, or a person marked it (`codPaidBy`).
+  codPaidAt         DateTime?
+  codPaidBy         String?       @db.Uuid
+  /// The parcel that goes back to the seller after a refusal.
+  returnNumber      String?
+  returnCode        Int?
+  returnStatus      String?
+  /// The branch it waits in, as Nova Poshta names it.
+  returnPlace       String?
+  returnArrivedAt   DateTime?
+  returnReceivedAt  DateTime?
+  returnCheckedAt   DateTime?
+  /// Attempts to complete the order by itself, see Shop.autoComplete.
+  completeTries     Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  /// Raw marketplace payload of the last sync, for debugging & re-mapping.
+  raw               Json?
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shop              Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer          Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  items   OrderItem[]
+  events  OrderEvent[]
+  waybill Waybill?
+
+  @@unique([shopId, externalId])
+  @@unique([organizationId, number])
+  @@index([organizationId, status, placedAt(sort: Desc)])
+  @@index([organizationId, placedAt(sort: Desc)])
+  @@index([organizationId, customerPhone])
+  @@index([customerId])
+}
+
+enum CodMode {
+  /// Money transfer, any sender may use it
+  TRANSFER
+  /// "Контроль оплати": to the seller's bank account, needs a contract with Nova Poshta
+  CONTROL
+}
+
+/// Who parcels are sent from at Nova Poshta: the key, the person, the branch, and what a usual parcel looks like.
+/// Several may share one key (the same account, different branches).
+model PostSender {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  organizationId  String       @db.Uuid
+  name            String
+  /// The common one: for shops without their own.
+  isDefault       Boolean      @default(false)
+  /// Never returned by the API.
+  apiKeyEncrypted String
+  senderRef       String?
+  senderName      String?
+  contactRef      String?
+  contactName     String?
+  contactPhone    String?
+  cityRef         String?
+  cityName        String?
+  warehouseRef    String?
+  warehouseName   String?
+  codMode         CodMode      @default(TRANSFER)
+  senderPays      Boolean      @default(false)
+  weightGrams     Int          @default(1000)
+  lengthCm        Int          @default(30)
+  widthCm         Int          @default(20)
+  heightCm        Int          @default(10)
+  /// What to write as the contents; empty = the product's name.
+  description     String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shops           Shop[]
+  waybills        Waybill[]
+
+  @@index([organizationId])
+}
+
+enum WaybillState {
+  /// Claimed before the request, so two clicks never make two waybills.
+  CREATING
+  CREATED
+  /// Nova Poshta did not answer: the waybill may exist.
+  UNKNOWN
+}
+
+/// A waybill made from the CRM.
+model Waybill {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  orderId        String       @unique @db.Uuid
+  state          WaybillState @default(CREATING)
+  /// Nova Poshta's id of the document, needed to delete it.
+  documentRef    String?
+  number         String?
+  /// "nova_poshta": made with the seller's own key. Others are made by the marketplace.
+  carrier        String       @default("nova_poshta")
+  /// What was typed in, to open the same form again for a change.
+  form           Json?
+  /// Whose account it was made in; the name stays when the sender is removed.
+  postSenderId   String?      @db.Uuid
+  senderName     String?
+  recipientName  String
+  recipientPhone String
+  address        String
+  senderPays     Boolean
+  declared       Int
+  /// Money the buyer pays for the goods, minor units; 0 = already paid.
+  cod            Int
+  codFee         Int?
+  deliveryCost   Int?
+  estimatedDate  String?
+  createdById    String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  postSender     PostSender?  @relation(fields: [postSenderId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+}
+
+model OrderItem {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  orderId     String   @db.Uuid
+  productId   String?  @db.Uuid
+  externalId  String?
+  sku         String?
+  name        String
+  imageUrl    String?
+  quantity    Int
+  /// Catalog units per sold unit, copied from the listing when the line was linked.
+  packSize    Int      @default(1)
+  unitPrice   Int
+  total       Int
+  /// Stock already applied for this line (see StockService.reconcileOrder).
+  reservedQty Int      @default(0)
+  shippedQty  Int      @default(0)
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+enum OrderEventType {
+  CREATED
+  STATUS_CHANGED
+  PAYMENT_CHANGED
+  TRACKING_SET
+  NOTE
+  ASSIGNED
+  SYNC_UPDATED
+}
+
+/// Order timeline: every status change, note and sync update.
+model OrderEvent {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  orderId   String         @db.Uuid
+  type      OrderEventType
+  /// null = system / marketplace sync
+  userId    String?        @db.Uuid
+  data      Json           @default("{}")
+  createdAt DateTime       @default(now())
+  order     Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+}
+
+// ──────────────────────────── Conversations ───────────────────────────────
+
+enum ConversationStatus {
+  OPEN
+  ARCHIVED
+}
+
+model Conversation {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  organizationId  String             @db.Uuid
+  shopId          String             @db.Uuid
+  customerId      String?            @db.Uuid
+  externalId      String
+  /// Marketplace-side identifier of the buyer, needed to reply.
+  externalUserId  String?
+  title           String
+  status          ConversationStatus @default(OPEN)
+  unreadCount     Int                @default(0)
+  lastMessageAt   DateTime?
+  lastMessageText String?
+  assigneeId      String?            @db.Uuid
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  shop            Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer        Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  messages Message[]
+
+  @@unique([shopId, externalId])
+  @@index([organizationId, lastMessageAt(sort: Desc)])
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageKind {
+  TEXT
+  CONTEXT
+  ATTACHMENT
+  SYSTEM
+}
+
+enum MessageDelivery {
+  PENDING
+  SENT
+  FAILED
+}
+
+model Message {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  conversationId String           @db.Uuid
+  externalId     String?
+  direction      MessageDirection
+  kind           MessageKind      @default(TEXT)
+  body           String?
+  authorName     String?
+  /// Set when a CRM user sent it.
+  authorUserId   String?          @db.Uuid
+  /// Product/order card or attachments, as provided by the marketplace.
+  payload        Json?
+  isRead         Boolean          @default(false)
+  delivery       MessageDelivery  @default(SENT)
+  sentAt         DateTime
+  createdAt      DateTime         @default(now())
+  conversation   Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, externalId])
+  @@index([conversationId, sentAt])
+}
+
+// ─────────────────────────── Sync & audit ─────────────────────────────────
+
+enum SyncKind {
+  ORDERS
+  CONVERSATIONS
+  LISTINGS
+}
+
+enum SyncRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model SyncRun {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  shopId     String        @db.Uuid
+  kind       SyncKind
+  status     SyncRunStatus @default(RUNNING)
+  startedAt  DateTime      @default(now())
+  finishedAt DateTime?
+  created    Int           @default(0)
+  updated    Int           @default(0)
+  error      String?
+  shop       Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, kind, startedAt(sort: Desc)])
+}
+
+model AuditLog {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @db.Uuid
+  userId         String?      @db.Uuid
+  action         String
+  entityType     String
+  entityId       String?
+  data           Json         @default("{}")
+  ip             String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, entityType, entityId])
+}
